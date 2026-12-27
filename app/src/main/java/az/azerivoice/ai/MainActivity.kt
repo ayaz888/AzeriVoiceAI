@@ -5,8 +5,6 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.media.MediaRecorder
-import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -49,8 +47,6 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private var listeningCode = "az"
     private var sourceCode = "az"
     private var targetCode = "en"
-    private var mediaRecorder: MediaRecorder? = null
-    private var currentAudioPath: String? = null
 
     private lateinit var page: LinearLayout
     private var statusView: TextView? = null
@@ -279,46 +275,19 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun startLectureRecording() {
-        try {
-            val folder = File(filesDir, "voice_notes").apply { mkdirs() }
-            val file = File(folder, "voice_${System.currentTimeMillis()}.m4a")
-            val recorder = if (Build.VERSION.SDK_INT >= 31) MediaRecorder(this) else MediaRecorder()
-            recorder.setAudioSource(MediaRecorder.AudioSource.MIC)
-            recorder.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
-            recorder.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
-            recorder.setAudioEncodingBitRate(96000)
-            recorder.setAudioSamplingRate(44100)
-            recorder.setOutputFile(file.absolutePath)
-            recorder.prepare()
-            recorder.start()
-            mediaRecorder = recorder
-            currentAudioPath = file.absolutePath
-            isLectureRecording = true
-            lectureButton?.text = "■  Səsli qeydi dayandır"
-            statusView?.text = "Səs yazılır və nitq mətnə çevrilir..."
-            listeningCode = "az"
-            startRecognizer("az")
-        } catch (e: Exception) {
-            isLectureRecording = false
-            statusView?.text = "Səs yazısı başlaya bilmədi: mikrofon icazəsini yoxlayın."
-            releaseRecorder()
-        }
+        isLectureRecording = true
+        lectureButton?.text = "■  Səsli qeydi dayandır"
+        statusView?.text = "Dinləyir və nitqi mətnə çevirir..."
+        listeningCode = "az"
+        startRecognizer("az")
     }
 
     private fun stopLectureRecording() {
         if (!isLectureRecording) return
         isLectureRecording = false
         stopRecognizer()
-        try { mediaRecorder?.stop() } catch (_: Exception) { currentAudioPath = null }
-        releaseRecorder()
         lectureButton?.text = "●  Səsli qeydə başla"
-        statusView?.text = "Səs qeydi dayandırıldı. Mətni yoxlayıb yadda saxlayın."
-    }
-
-    private fun releaseRecorder() {
-        try { mediaRecorder?.reset() } catch (_: Exception) {}
-        try { mediaRecorder?.release() } catch (_: Exception) {}
-        mediaRecorder = null
+        statusView?.text = "Qeyd dayandırıldı. Mətni yoxlayıb yadda saxlayın."
     }
 
     private fun ensurePermission(action: () -> Unit) {
@@ -365,6 +334,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                         statusView?.text = "Sözlər emal edilir..."
                     }
                     override fun onError(error: Int) {
+                        if (error == SpeechRecognizer.ERROR_CLIENT || error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY) return
                         if (isLectureRecording || conversationActive) {
                             if (!isTranslating) handler.postDelayed({
                                 if (isLectureRecording || conversationActive) startRecognizer(listeningCode)
@@ -531,7 +501,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     private fun saveLectureNote() {
         val text = lectureText?.text?.toString()?.trim().orEmpty()
-        if (text.isEmpty() && currentAudioPath.isNullOrBlank()) {
+        if (text.isEmpty()) {
             statusView?.text = "Yadda saxlamaq üçün qeyd yoxdur."
             return
         }
@@ -539,12 +509,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val records = try { JSONArray(prefs.getString("notes", "[]")) } catch (_: Exception) { JSONArray() }
         val item = JSONObject()
             .put("text", text)
-            .put("audio", currentAudioPath ?: "")
             .put("date", System.currentTimeMillis())
         records.put(item)
         prefs.edit().putString("notes", records.toString()).apply()
         statusView?.text = "Qeyd telefonda yadda saxlanıldı."
-        currentAudioPath = null
     }
 
     private fun showNoteHistory() {
@@ -565,8 +533,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             val index = records.length() - 1 - which
             val obj = records.getJSONObject(index)
             lectureText?.setText(obj.optString("text"))
-            val audio = obj.optString("audio")
-            statusView?.text = if (audio.isNotBlank()) "Qeyd yükləndi. Səs faylı da saxlanılıb." else "Qeyd yükləndi."
+            statusView?.text = "Qeyd yükləndi."
         }.setNegativeButton("Bağla", null).show()
     }
 
@@ -636,7 +603,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             background = rounded(color, color, 13)
             setPadding(dp(10), dp(7), dp(10), dp(7))
             setOnClickListener { action() }
-            layoutParams = LinearLayout.LayoutParams(0, dp(52), 1f).apply {
+            layoutParams = LinearLayout.LayoutParams(-1, dp(52)).apply {
                 setMargins(dp(3), dp(5), dp(3), dp(5))
             }
         }
@@ -677,8 +644,6 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         isLectureRecording = false
         conversationActive = false
         stopRecognizer()
-        try { mediaRecorder?.stop() } catch (_: Exception) {}
-        releaseRecorder()
         recognizer?.destroy()
         tts.shutdown()
         worker.shutdown()
