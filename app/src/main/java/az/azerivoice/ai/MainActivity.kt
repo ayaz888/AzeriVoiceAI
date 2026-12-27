@@ -46,6 +46,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private var isTouristRecording = false
     private var touristFinalizing = false
     private var touristDraft = ""
+    private var touristFromCode = "az"
+    private var touristToCode = "en"
     private var conversationActive = false
     private var isTranslating = false
     private var listeningCode = "az"
@@ -270,7 +272,16 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         root.addView(touristHistoryBox)
         renderTouristHistory()
         root.addView(actionButton("‹  Əsas menyu", Color.rgb(48, 58, 70)) { stopTouristRecording(); stopConversation(); showHome() })
-        setContentView(root)
+        // Keep translation controls and history reachable on smaller screens.
+        val scroll = ScrollView(this).apply {
+            isFillViewport = true
+            clipToPadding = false
+            addView(root, ScrollView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ))
+        }
+        setContentView(scroll)
     }
 
     private fun startConversation() {
@@ -330,6 +341,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         if (sourceCode == targetCode) { statusView?.text = "Mənbə və hədəf dilləri fərqli seçin."; return }
         ensurePermission {
             isTouristRecording = true; touristFinalizing = false; touristDraft = ""; listeningCode = sourceCode
+            touristFromCode = sourceCode
+            touristToCode = targetCode
             touristVoiceButton?.text = "■  Dayandır və tərcümə et"
             statusView?.text = "Dinləyir: ${languageName(sourceCode)}. Bitirdikdə dayandırın."
             startRecognizer(sourceCode)
@@ -342,13 +355,14 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         statusView?.text = "Səs emal olunur, tərcümə hazırlanır..."
         try {
             recognizer?.stopListening()
+            // Speech services may need several seconds to return their final result.
             handler.postDelayed({
                 if (touristFinalizing) {
                     touristFinalizing = false
                     if (touristDraft.isNotBlank()) translateTouristVoice(touristDraft.trim())
-                    else statusView?.text = "Səs tanınmadı. Yenidən cəhd edin."
+                    else statusView?.text = "Səs tanınmadı. Bir az daha aydın danışıb yenidən cəhd edin."
                 }
-            }, 1200)
+            }, 4000)
         } catch (_: Exception) {
             touristFinalizing = false
             if (touristDraft.isNotBlank()) translateTouristVoice(touristDraft.trim())
@@ -356,7 +370,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
     }
     private fun translateTouristVoice(spoken: String) {
-        val from=sourceCode; val to=targetCode
+        val from = touristFromCode
+        val to = touristToCode
         statusView?.text = "Səs mətni tərcümə edilir..."
         worker.execute { try {
             val corrected = correctSpelling(spoken, from)
@@ -566,6 +581,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                                 }
                                 else -> handleRecognized(spoken)
                             }
+                        } else if (touristFinalizing) {
+                            touristFinalizing = false
+                            if (touristDraft.isNotBlank()) translateTouristVoice(touristDraft.trim())
+                            else statusView?.text = "Səs tanınmadı. Yenidən cəhd edin."
                         } else if (isLectureRecording || isTouristRecording || conversationActive) handler.postDelayed({
                             if (isLectureRecording || isTouristRecording || conversationActive) startRecognizer(listeningCode)
                         }, 350)
@@ -701,7 +720,15 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         conn.readTimeout = 20000
         return try {
             val json = conn.inputStream.bufferedReader().use { it.readText() }
-            JSONObject(json).getJSONObject("responseData").getString("translatedText")
+            val payload = JSONObject(json)
+            val status = payload.optInt("responseStatus", 200)
+            if (status !in 200..299) {
+                val detail = payload.optString("responseDetails").ifBlank { "Tərcümə xidməti sorğunu qəbul etmədi." }
+                throw IllegalStateException(detail)
+            }
+            val translated = payload.optJSONObject("responseData")?.optString("translatedText").orEmpty().trim()
+            if (translated.isBlank()) throw IllegalStateException("Tərcümə boş cavab qaytardı.")
+            translated
         } finally {
             conn.disconnect()
         }
@@ -759,7 +786,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             return
         }
         // Keep the completed pair in history, then clear the working area for the next conversation.
-        saveTouristTranslation(original, translated, sourceCode, latestTranslationCode)
+        saveTouristTranslation(original, translated, touristFromCode, latestTranslationCode)
         touristInput?.setText("")
         translatedView?.text = "Tərcümə burada görünəcək."
         latestTranslation = ""
