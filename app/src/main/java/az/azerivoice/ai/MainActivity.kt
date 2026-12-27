@@ -312,30 +312,48 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 val body = JSONObject().put("contents", org.json.JSONArray().put(
                     JSONObject().put("parts", parts)
                 )).put("generationConfig", JSONObject().put("temperature", 0.1))
-                val endpoint = "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent"
+                val endpoint = "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:streamGenerateContent?alt=sse"
                 val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
-                    requestMethod = "POST"; connectTimeout = 20000; readTimeout = 60000
+                    requestMethod = "POST"; connectTimeout = 20000; readTimeout = 90000
                     doOutput = true
                     setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                    setRequestProperty("Accept", "text/event-stream")
                     setRequestProperty("x-goog-api-key", key)
                 }
                 conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
                 val code = conn.responseCode
-                val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-                val response = stream?.bufferedReader()?.use { it.readText() } ?: ""
-                conn.disconnect()
                 if (code !in 200..299) {
+                    val response = conn.errorStream?.bufferedReader()?.use { it.readText() } ?: ""
+                    conn.disconnect()
                     val detail = try { JSONObject(response).optJSONObject("error")?.optString("message") }
                         catch (_: Exception) { null }
                     throw IllegalStateException(detail?.takeIf { it.isNotBlank() } ?: "Server xətası: HTTP $code")
                 }
-                val candidates = JSONObject(response).optJSONArray("candidates")
-                    ?: throw IllegalStateException("AI cavab qaytarmadı.")
-                val answer = candidates.getJSONObject(0).getJSONObject("content")
-                    .getJSONArray("parts").getJSONObject(0).getString("text")
+                val answer = StringBuilder()
+                conn.inputStream.bufferedReader().use { reader ->
+                    while (true) {
+                        val line = reader.readLine() ?: break
+                        if (!line.startsWith("data:")) continue
+                        val payload = line.removePrefix("data:").trim()
+                        if (payload.isEmpty() || payload == "[DONE]") continue
+                        try {
+                            val candidates = JSONObject(payload).optJSONArray("candidates") ?: continue
+                            val partsOut = candidates.optJSONObject(0)?.optJSONObject("content")?.optJSONArray("parts")
+                                ?: continue
+                            for (i in 0 until partsOut.length()) {
+                                val piece = partsOut.optJSONObject(i)?.optString("text").orEmpty()
+                                if (piece.isNotEmpty()) answer.append(piece)
+                            }
+                            val liveText = answer.toString()
+                            runOnUiThread { testResult.text = highlightCorrectAnswers(liveText) }
+                        } catch (_: Exception) { /* ignore non-text stream events */ }
+                    }
+                }
+                conn.disconnect()
+                if (answer.isEmpty()) throw IllegalStateException("AI cavab qaytarmadı.")
                 runOnUiThread {
-                    testResult.text = highlightCorrectAnswers(answer)
-                    testStatus.text = "Təhlil tamamlandı. Əmin olunmayan cavablar ayrıca göstərilib."
+                    testResult.text = highlightCorrectAnswers(answer.toString())
+                    testStatus.text = "Həll tamamlandı. Cavablar addım-addım göstərildi."
                 }
             } catch (e: Exception) {
                 runOnUiThread {
