@@ -1,20 +1,22 @@
 # AzeriVoice AI
 
-Android application starter for Azerbaijani speech-to-text notes and a tourist conversation mode.
+Android MVP for Azerbaijani lecture speech-to-text and tourist speech translation.
 
-## Build APK
-GitHub Actions runs on every push to `main` and can also be started manually:
-1. Open the **Actions** tab.
-2. Select **Android APK**.
-3. Press **Run workflow**.
-4. Open the completed run and download the `AzeriVoiceAI-debug-apk` artifact.
+## Included in this build
+- Azerbaijani speech recognition through the phone's installed speech-recognition service.
+- Editable lecture transcript and local note saving.
+- Tourist mode with source/target language selection.
+- Online text translation through MyMemory.
+- Text-to-speech playback using Android TTS.
+- Share recognized or translated text using Android's share sheet.
 
-## Current MVP
-- Azerbaijani speech recognition through the Android device's installed speech recognition service.
-- Editable lecture text.
-- Save the current note locally on the device.
-- Share recognized text through Android's share sheet.
-- Tourist mode entry point.
+## Get the APK
+Every push to `main` starts the **Android APK** GitHub Actions workflow. When it finishes successfully:
+1. Open the repository's **Actions** tab.
+2. Open the latest **Android APK** run.
+3. Download the `AzeriVoiceAI-debug-apk` artifact.
 
-## Important limitations
-Speech recognition quality and availability depend on the phone's speech service and its Azerbaijani language support. Tourist-mode translation, two-way spoken translation, continuous background recording, cloud transcription, DOCX/PDF export, and note library are not implemented in this first MVP yet. The APK produced by this workflow is a debug build, not a Play Store release.
+You can also start a run manually from Actions → Android APK → Run workflow.
+
+## Notes and limitations
+The APK is a debug build. Speech recognition and voice output depend on language support installed on the phone. Online translation requires internet and may have service limits; machine translation should be checked for important or official use. This MVP saves one current note locally; continuous recording, note library, grammar correction, and DOCX/PDF export are not yet included.
