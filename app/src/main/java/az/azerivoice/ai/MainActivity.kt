@@ -437,10 +437,40 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             setPadding(dp(12),dp(12),dp(12),dp(12)); background=rounded(Color.rgb(24,31,42),Color.rgb(48,62,76),12); setTextColor(white)
         }
         val date=java.text.SimpleDateFormat("dd.MM.yyyy  HH:mm",Locale.getDefault()).format(java.util.Date(obj.optLong("date")))
-        AlertDialog.Builder(this).setTitle("Dərs qeydi · $date").setView(editor)
+        val noteLang=obj.optString("language","az")
+        val translatedEditor=EditText(this).apply {
+            setText(obj.optString("translatedAz")); minLines=4; gravity=Gravity.TOP
+            hint="Azərbaycan dilinə tərcümə"
+            setPadding(dp(12),dp(12),dp(12),dp(12)); background=rounded(Color.rgb(24,31,42),Color.rgb(48,62,76),12); setTextColor(white)
+        }
+        val detail=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
+        detail.addView(label("ORİJİNAL · "+languageName(noteLang),11f,green,true))
+        detail.addView(editor)
+        detail.addView(actionButton("Azərbaycan dilinə tərcümə et",blue) {
+            val source=editor.text.toString().trim()
+            if(source.isNotBlank()) {
+                statusView?.text="Qeyd Azərbaycan dilinə tərcümə olunur..."
+                worker.execute {
+                    try {
+                        val tr=if(noteLang=="az") source else requestTranslation(source,noteLang,"az")
+                        runOnUiThread { translatedEditor.setText(tr); statusView?.text="Tərcümə hazırdır." }
+                    } catch(_:Exception) { runOnUiThread { statusView?.text="Tərcümə alınmadı. İnterneti yoxlayın." } }
+                }
+            }
+        })
+        detail.addView(label("AZƏRBAYCAN DİLİNDƏ",11f,blue,true))
+        detail.addView(translatedEditor)
+        AlertDialog.Builder(this).setTitle("Dərs qeydi · $date").setView(detail)
             .setPositiveButton("Yadda saxla"){_,_->
                 val updated=editor.text.toString().trim()
-                if(updated.isNotEmpty()){obj.put("text",updated);prefs.edit().putString("notes",records.toString()).apply();lectureText?.setText(updated);renderLectureNotes();statusView?.text="Qeyd yeniləndi."}
+                if(updated.isNotEmpty()){
+                    obj.put("text",updated).put("translatedAz",translatedEditor.text.toString().trim())
+                    prefs.edit().putString("notes",records.toString()).apply()
+                    lectureText?.setText(updated)
+                    lectureTranslation=translatedEditor.text.toString().trim()
+                    lectureTranslatedView?.text=lectureTranslation.ifBlank{"Azərbaycan dilinə tərcümə burada görünəcək."}
+                    renderLectureNotes();statusView?.text="Qeyd yeniləndi."
+                }
             }
             .setNegativeButton("Sil"){_,_->
                 records.remove(index);prefs.edit().putString("notes",records.toString()).apply();renderLectureNotes();statusView?.text="Qeyd silindi."
