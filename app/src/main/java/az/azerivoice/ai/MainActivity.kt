@@ -375,75 +375,109 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val records=try{JSONArray(getSharedPreferences("voicemate",MODE_PRIVATE).getString("notes","[]"))}catch(_:Exception){JSONArray()}
         if(records.length()==0){box.addView(label("Hələ saxlanılmış qeyd yoxdur.",13f,muted));return}
         for(i in records.length()-1 downTo 0) {
-            val obj=records.getJSONObject(i); val text=obj.optString("text")
+            val obj=records.getJSONObject(i)
+            val note=obj.optString("text")
             val date=java.text.SimpleDateFormat("dd.MM.yyyy  HH:mm",Locale.getDefault()).format(java.util.Date(obj.optLong("date")))
-            val item=column(label(date,11f,green,true),label(text,14f,white).apply{setPadding(0,dp(5),0,0)})
-            item.setPadding(dp(12),dp(10),dp(12),dp(10)); item.background=rounded(card,Color.rgb(42,64,75),12)
+            val preview=note.replace("\\n"," ").take(82).let{if(note.length>82) "$it…" else it}
+            val item=LinearLayout(this).apply{
+                orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL
+                setPadding(dp(12),dp(10),dp(8),dp(10)); background=rounded(card,Color.rgb(42,64,75),12)
+            }
+            item.addView(column(label(date,10f,green,true),label(preview,14f,white,true).apply{setPadding(0,dp(5),0,0)}),LinearLayout.LayoutParams(0,-2,1f))
+            item.addView(label("›",26f,muted,true).apply{gravity=Gravity.CENTER}.also{it.layoutParams=LinearLayout.LayoutParams(dp(30),dp(40))})
             item.layoutParams=LinearLayout.LayoutParams(-1,-2).apply{bottomMargin=dp(8)}
-            item.setOnClickListener{lectureText?.setText(text);statusView?.text="Qeyd redaktə üçün açıldı."};box.addView(item)
+            item.setOnClickListener{showLectureNoteDetail(i)}
+            box.addView(item)
         }
     }
+
+    private fun showLectureNoteDetail(index:Int) {
+        val prefs=getSharedPreferences("voicemate",MODE_PRIVATE)
+        val records=try{JSONArray(prefs.getString("notes","[]"))}catch(_:Exception){JSONArray()}
+        if(index !in 0 until records.length())return
+        val obj=records.getJSONObject(index)
+        val editor=EditText(this).apply{
+            setText(obj.optString("text")); minLines=5; gravity=Gravity.TOP
+            inputType=android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE or android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+            setPadding(dp(12),dp(12),dp(12),dp(12)); background=rounded(Color.rgb(24,31,42),Color.rgb(48,62,76),12); setTextColor(white)
+        }
+        val date=java.text.SimpleDateFormat("dd.MM.yyyy  HH:mm",Locale.getDefault()).format(java.util.Date(obj.optLong("date")))
+        AlertDialog.Builder(this).setTitle("Dərs qeydi · $date").setView(editor)
+            .setPositiveButton("Yadda saxla"){_,_->
+                val updated=editor.text.toString().trim()
+                if(updated.isNotEmpty()){obj.put("text",updated);prefs.edit().putString("notes",records.toString()).apply();lectureText?.setText(updated);renderLectureNotes();statusView?.text="Qeyd yeniləndi."}
+            }
+            .setNegativeButton("Sil"){_,_->
+                records.remove(index);prefs.edit().putString("notes",records.toString()).apply();renderLectureNotes();statusView?.text="Qeyd silindi."
+            }
+            .setNeutralButton("Bağla",null).show()
+    }
+
     private fun renderTouristHistory() {
         val box=touristHistoryBox?:return; box.removeAllViews()
         val records=try{JSONArray(getSharedPreferences("voicemate",MODE_PRIVATE).getString("translations","[]"))}catch(_:Exception){JSONArray()}
         if(records.length()==0){box.addView(label("Hələ tərcümə tarixçəsi yoxdur.",13f,muted));return}
         for(i in records.length()-1 downTo 0) {
             val obj=records.getJSONObject(i)
-            val original=obj.optString("original")
-            val translated=obj.optString("translated")
-            val from=obj.optString("from",sourceCode)
-            val to=obj.optString("to",targetCode)
+            val original=obj.optString("original"); val translated=obj.optString("translated")
+            val from=obj.optString("from",sourceCode); val to=obj.optString("to",targetCode)
             val date=java.text.SimpleDateFormat("dd.MM.yyyy  HH:mm",Locale.getDefault()).format(java.util.Date(obj.optLong("date")))
-            val preview=translated.replace("\\n"," ").take(76).let { if(translated.length>76) "$it…" else it }
-            val item=LinearLayout(this).apply {
-                orientation=LinearLayout.HORIZONTAL
-                gravity=Gravity.CENTER_VERTICAL
-                setPadding(dp(12),dp(10),dp(8),dp(10))
-                background=rounded(card,Color.rgb(42,64,75),12)
+            val preview=translated.replace("\\n"," ").take(76).let{if(translated.length>76) "$it…" else it}
+            val item=LinearLayout(this).apply{
+                orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL
+                setPadding(dp(12),dp(10),dp(8),dp(10));background=rounded(card,Color.rgb(42,64,75),12)
             }
-            val details=column(
-                label(date+"  ·  "+languageName(from)+" → "+languageName(to),10f,blue,true),
-                label(preview,14f,white,true).apply{setPadding(0,dp(5),0,0)}
-            )
-            item.addView(details,LinearLayout.LayoutParams(0,-2,1f))
-            item.addView(label("›",26f,muted,true).apply{gravity=Gravity.CENTER}.also {
-                it.layoutParams=LinearLayout.LayoutParams(dp(32),dp(40))
-            })
+            item.addView(column(label(date+"  ·  "+languageName(from)+" → "+languageName(to),10f,blue,true),label(preview,14f,white,true).apply{setPadding(0,dp(5),0,0)}),LinearLayout.LayoutParams(0,-2,1f))
+            item.addView(label("›",26f,muted,true).apply{gravity=Gravity.CENTER}.also{it.layoutParams=LinearLayout.LayoutParams(dp(30),dp(40))})
             item.layoutParams=LinearLayout.LayoutParams(-1,-2).apply{bottomMargin=dp(8)}
-            item.setOnClickListener {
-                latestTranslation=translated
-                latestTranslationCode=to
-                touristInput?.setText(original)
-                translatedView?.text=translated
-                statusView?.text="Tərcümə açıldı. 🔊 düyməsi ilə səsləndirə bilərsiniz."
-                showTranslationDetail(original,translated,from,to,date)
+            item.setOnClickListener{
+                latestTranslation=translated;latestTranslationCode=to
+                touristInput?.setText(original);translatedView?.text=translated
+                statusView?.text="Tərcümə açıldı. İstəsəniz səsləndirin."
+                showTranslationDetail(i)
             }
             box.addView(item)
         }
     }
 
-    private fun showTranslationDetail(original:String, translated:String, from:String, to:String, date:String) {
-        val content=LinearLayout(this).apply {
-            orientation=LinearLayout.VERTICAL
-            setPadding(dp(18),dp(12),dp(18),dp(4))
+    private fun showTranslationDetail(index:Int) {
+        val prefs=getSharedPreferences("voicemate",MODE_PRIVATE)
+        val records=try{JSONArray(prefs.getString("translations","[]"))}catch(_:Exception){JSONArray()}
+        if(index !in 0 until records.length())return
+        val obj=records.getJSONObject(index)
+        val originalEdit=EditText(this).apply{
+            setText(obj.optString("original"));minLines=2;gravity=Gravity.TOP;setTextColor(white)
+            inputType=android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            setPadding(dp(10),dp(8),dp(10),dp(8));background=rounded(Color.rgb(24,31,42),Color.rgb(48,62,76),10)
         }
-        content.addView(label("SƏNİN DEDİYİN",11f,muted,true))
-        content.addView(label(original,16f,white).apply{setPadding(0,dp(5),0,dp(16))})
-        content.addView(label("TƏRCÜMƏ  ·  "+languageName(to),11f,blue,true))
-        content.addView(label(translated,18f,white,true).apply{setPadding(0,dp(5),0,dp(12))})
-        val speak=actionButton("🔊  Tərcüməni səsləndir",blue) {
-            latestTranslation=translated
-            latestTranslationCode=to
-            speakTranslated()
+        val translatedEdit=EditText(this).apply{
+            setText(obj.optString("translated"));minLines=3;gravity=Gravity.TOP;setTextColor(white)
+            inputType=android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            setPadding(dp(10),dp(8),dp(10),dp(8));background=rounded(Color.rgb(24,31,42),Color.rgb(48,62,76),10)
         }
-        content.addView(speak)
-        AlertDialog.Builder(this)
-            .setTitle(date+"\n"+languageName(from)+" → "+languageName(to))
-            .setView(content)
-            .setPositiveButton("Bağla",null)
-            .show()
+        val from=obj.optString("from",sourceCode);val to=obj.optString("to",targetCode)
+        val date=java.text.SimpleDateFormat("dd.MM.yyyy  HH:mm",Locale.getDefault()).format(java.util.Date(obj.optLong("date")))
+        val content=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(16),dp(8),dp(16),dp(4))}
+        content.addView(label("SƏNİN DEDİYİN",11f,muted,true));content.addView(originalEdit)
+        content.addView(label("TƏRCÜMƏ · "+languageName(to),11f,blue,true).apply{setPadding(0,dp(12),0,dp(5))})
+        content.addView(translatedEdit)
+        AlertDialog.Builder(this).setTitle("Tərcümə · $date").setView(content)
+            .setPositiveButton("Yadda saxla"){_,_->
+                val original=originalEdit.text.toString().trim();val translated=translatedEdit.text.toString().trim()
+                if(original.isNotEmpty()&&translated.isNotEmpty()){
+                    obj.put("original",original).put("translated",translated)
+                    prefs.edit().putString("translations",records.toString()).apply()
+                    latestTranslation=translated;latestTranslationCode=to
+                    touristInput?.setText(original);translatedView?.text=translated;renderTouristHistory()
+                    statusView?.text="Tərcümə yeniləndi."
+                }
+            }
+            .setNegativeButton("Sil"){_,_->
+                records.remove(index);prefs.edit().putString("translations",records.toString()).apply()
+                renderTouristHistory();statusView?.text="Tərcümə tarixçədən silindi."
+            }
+            .setNeutralButton("Bağla",null).show()
     }
-
     private fun ensurePermission(action: () -> Unit) {
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
             action()
