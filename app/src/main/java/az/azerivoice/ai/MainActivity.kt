@@ -160,12 +160,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }, LinearLayout.LayoutParams(0, 48, 1f))
         page.addView(header)
         page.addView(TextView(this).apply {
-            text = "Şəkli əlavə et — süni intellekt sualları özü oxuyub həll etsin."
+            text = "Şəkli çək və ya seç, sonra «Cavabı hazırla» düyməsinə toxun."
             textSize = 14f; setTextColor(Color.rgb(177, 190, 207)); setPadding(2, 8, 2, 12)
         })
 
         page.addView(TextView(this).apply {
-            text = "AÇARSIZ TEST REJİMİ • Şəkildəki suallar telefonda oxunacaq. Bu mərhələdə OCR tanınmasını yoxlayırıq."
+            text = "AÇARSIZ TEST REJİMİ • Telefon şəkildən yazıları oxuyur. Cavabın avtomatik həlli hələ məhduddur."
             textSize = 13f; setTextColor(Color.rgb(105, 190, 255))
             setPadding(4, 8, 4, 12)
         })
@@ -215,12 +215,14 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         ).apply { topMargin = 10 })
 
         testStatus = TextView(this).apply {
-            text = "Şəkil seçilən kimi mətnin tanınması avtomatik başlayacaq."
+            text = "Şəkli əlavə etdikdən sonra «Cavabı hazırla» düyməsini basın."
             textSize = 13f; setTextColor(Color.rgb(255, 204, 90)); setPadding(3, 10, 3, 8)
         }
         page.addView(testStatus)
+        page.addView(makeButton("✓ Cavabı hazırla") { analyzeTestImage() },
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 52))
         page.addView(TextView(this).apply {
-            text = "TANINAN SUALLAR VƏ MƏTN"; textSize = 13f
+            text = "CAVAB / TANINAN MƏTN"; textSize = 13f
             setTextColor(Color.rgb(105, 190, 255)); typeface = android.graphics.Typeface.DEFAULT_BOLD
             setPadding(2, 2, 2, 7)
         })
@@ -248,8 +250,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         testImageBytes = output.toByteArray()
         testImageMime = "image/jpeg"
         testPreview.setImageBitmap(scaled)
-        testStatus.text = "Şəkil hazırdır. Sualları oxutmaq üçün düyməyə toxunun."
-        testResult.text = "Hələ cavab təhlili aparılmayıb."
+        testStatus.text = "Şəkil hazırdır. «Cavabı hazırla» düyməsinə toxunun."
+        testResult.text = "Düyməyə toxunduqda şəkildən tanınan mətn burada görünəcək."
     }
 
 
