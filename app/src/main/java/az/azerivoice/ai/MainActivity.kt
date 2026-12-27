@@ -61,6 +61,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private var latestTranslationCode = "en"
     private var lectureNotesBox: LinearLayout? = null
     private var touristHistoryBox: LinearLayout? = null
+    private var conversationHistoryBox: LinearLayout? = null
+    private var activeConversation: JSONObject? = null
 
     private lateinit var page: LinearLayout
     private var statusView: TextView? = null
@@ -284,6 +286,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         touristHistoryBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         root.addView(touristHistoryBox)
         renderTouristHistory()
+        root.addView(label("İKİTƏRƏFLİ DANIŞIQ QEYDLƏRİ", 14f, green, true).apply { setPadding(0, dp(20), 0, dp(8)) })
+        conversationHistoryBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        root.addView(conversationHistoryBox)
+        renderConversationHistory()
         root.addView(actionButton("‹  Əsas menyu", Color.rgb(48, 58, 70)) { stopTouristRecording(); stopConversation(); showHome() })
         // Keep translation controls and history reachable on smaller screens.
         val scroll = ScrollView(this).apply {
@@ -304,6 +310,15 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
         ensurePermission {
             conversationActive = true
+            isTranslating = false
+            translatedView?.text = ""
+            activeConversation = JSONObject()
+                .put("date", System.currentTimeMillis())
+                .put("from", sourceCode)
+                .put("to", targetCode)
+                .put("lines", JSONArray())
+                .put("ended", false)
+            persistActiveConversation()
             listeningCode = sourceCode
             liveButton?.text = "■  Söhbəti dayandır"
             statusView?.text = "Dinləyir: ${languageName(listeningCode)}. İndi danışa bilərsiniz."
@@ -314,10 +329,14 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private fun stopConversation() {
         conversationActive = false
         isTranslating = false
+        activeConversation?.put("ended", true)
+        persistActiveConversation()
+        activeConversation = null
         stopRecognizer()
         tts.stop()
         liveButton?.text = "🎙  İkitərəfli canlı danışığı başlat"
-        statusView?.text = "Canlı danışıq dayandırıldı."
+        renderConversationHistory()
+        statusView?.text = "Canlı danışıq dayandırıldı və tarixçəyə saxlanıldı."
     }
 
     private fun toggleLectureRecording() {
@@ -735,7 +754,74 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     private fun appendConversation(line: String) {
         val current = translatedView?.text?.toString().orEmpty()
-        translatedView?.text = if (current == "Tərcümə burada görünəcək.") line else "$current\n\n$line"
+        translatedView?.text = if (current.isBlank() || current == "Tərcümə burada görünəcək.") line else "$current\n\n$line"
+        activeConversation?.optJSONArray("lines")?.put(line)
+        persistActiveConversation()
+    }
+
+    private fun persistActiveConversation() {
+        val active = activeConversation ?: return
+        val prefs = getSharedPreferences("voicemate", MODE_PRIVATE)
+        val records = try { JSONArray(prefs.getString("conversations", "[]")) } catch (_: Exception) { JSONArray() }
+        val id = active.optLong("date")
+        var found = false
+        for (i in 0 until records.length()) {
+            if (records.optJSONObject(i)?.optLong("date") == id) {
+                records.put(i, active)
+                found = true
+                break
+            }
+        }
+        if (!found) records.put(active)
+        while (records.length() > 50) records.remove(0)
+        prefs.edit().putString("conversations", records.toString()).apply()
+    }
+
+    private fun renderConversationHistory() {
+        val box = conversationHistoryBox ?: return
+        box.removeAllViews()
+        val records = try { JSONArray(getSharedPreferences("voicemate", MODE_PRIVATE).getString("conversations", "[]")) } catch (_: Exception) { JSONArray() }
+        if (records.length() == 0) {
+            box.addView(label("Hələ ikitərəfli danışıq qeydi yoxdur.", 13f, muted))
+            return
+        }
+        for (i in records.length() - 1 downTo 0) {
+            val item = records.optJSONObject(i) ?: continue
+            val lines = item.optJSONArray("lines") ?: JSONArray()
+            val date = java.text.SimpleDateFormat("dd.MM.yyyy  HH:mm", Locale.getDefault()).format(java.util.Date(item.optLong("date")))
+            val from = item.optString("from", "az")
+            val to = item.optString("to", "en")
+            val preview = (0 until lines.length()).joinToString(" · ") { lines.optString(it) }.take(100)
+            val cardView = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(13), dp(11), dp(13), dp(11))
+                background = rounded(card, Color.rgb(42, 64, 75), 12)
+            }
+            cardView.addView(label("$date  ·  ${languageName(from)} ⇄ ${languageName(to)}", 11f, blue, true))
+            cardView.addView(label(preview.ifBlank { "Boş danışıq qeydi" }, 13f, white).apply { setPadding(0, dp(5), 0, 0) })
+            cardView.addView(label(if (item.optBoolean("ended", false)) "Saxlanılıb" else "Davam edən qeyd", 10f, muted).apply { setPadding(0, dp(5), 0, 0) })
+            cardView.setOnClickListener { showConversationDetail(i) }
+            cardView.layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) }
+            box.addView(cardView)
+        }
+    }
+
+    private fun showConversationDetail(index: Int) {
+        val records = try { JSONArray(getSharedPreferences("voicemate", MODE_PRIVATE).getString("conversations", "[]")) } catch (_: Exception) { JSONArray() }
+        if (index !in 0 until records.length()) return
+        val item = records.optJSONObject(index) ?: return
+        val lines = item.optJSONArray("lines") ?: JSONArray()
+        val transcript = (0 until lines.length()).joinToString("\n\n") { lines.optString(it) }
+        val date = java.text.SimpleDateFormat("dd.MM.yyyy  HH:mm", Locale.getDefault()).format(java.util.Date(item.optLong("date")))
+        val textView = label(transcript.ifBlank { "Bu söhbətdə tanınmış mətn yoxdur." }, 15f, white).apply { setPadding(dp(12), dp(12), dp(12), dp(12)) }
+        val scroll = ScrollView(this).apply { addView(textView) }
+        AlertDialog.Builder(this).setTitle("Danışıq qeydi · $date").setView(scroll)
+            .setPositiveButton("Bağla", null)
+            .setNegativeButton("Sil") { _, _ ->
+                records.remove(index)
+                getSharedPreferences("voicemate", MODE_PRIVATE).edit().putString("conversations", records.toString()).apply()
+                renderConversationHistory()
+            }.show()
     }
 
     private fun translateManualText() {
