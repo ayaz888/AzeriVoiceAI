@@ -2,6 +2,7 @@ package az.azerivoice.ai
 
 import android.app.Activity
 import android.content.Intent
+import android.content.ContentValues
 import android.os.Bundle
 import android.speech.RecognizerIntent
 import android.speech.tts.TextToSpeech
@@ -33,6 +34,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private lateinit var testApiKey: EditText
     private var testImageBytes: ByteArray? = null
     private var testImageMime = "image/jpeg"
+    private var cameraImageUri: Uri? = null
     private val worker = Executors.newSingleThreadExecutor()
     private var mode = "lecture"
     private val languages = listOf(
@@ -157,7 +159,19 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val pickers = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         pickers.addView(makeButton("📷 Şəkil çək") {
             try {
-                startActivityForResult(Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE), 2002)
+                val values = ContentValues().apply {
+                    put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, "test_${System.currentTimeMillis()}.jpg")
+                    put(android.provider.MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+                    put(android.provider.MediaStore.Images.Media.RELATIVE_PATH, "Pictures/AzeriVoiceAI")
+                }
+                cameraImageUri = contentResolver.insert(
+                    android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values
+                )
+                val capture = Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE).apply {
+                    putExtra(android.provider.MediaStore.EXTRA_OUTPUT, cameraImageUri)
+                    addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                startActivityForResult(capture, 2002)
             } catch (_: Exception) { testStatus.text = "Kamera tətbiqi açıla bilmədi." }
         })
         pickers.addView(makeButton("🖼 Qalereyadan seç") {
@@ -318,9 +332,15 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             return
         }
         if (resultCode == RESULT_OK && requestCode == 2002) {
-            val bitmap = data?.extras?.get("data") as? Bitmap
-            if (bitmap != null) setTestImage(bitmap)
-            else testStatus.text = "Kameradan şəkil alınmadı. Yenidən cəhd edin."
+            try {
+                val bitmap = cameraImageUri?.let { uri ->
+                    contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
+                } ?: (data?.extras?.get("data") as? Bitmap)
+                if (bitmap != null) setTestImage(bitmap)
+                else testStatus.text = "Kameradan şəkil alınmadı. Yenidən cəhd edin."
+            } catch (_: Exception) {
+                testStatus.text = "Kamera şəkli oxuna bilmədi."
+            }
             return
         }
         if (requestCode == 1001 && resultCode == RESULT_OK) {
