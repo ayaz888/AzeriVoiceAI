@@ -38,6 +38,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private lateinit var testPreview: ImageView
     private lateinit var testStatus: TextView
     private lateinit var testResult: TextView
+    private lateinit var testAnswer: TextView
     private var testImageBytes: ByteArray? = null
     private var testImageMime = "image/jpeg"
     private var cameraImageUri: Uri? = null
@@ -227,19 +228,40 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         page.addView(imageCard, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
         ).apply { topMargin = 10 })
-        page.addView(TextView(this).apply {
-            text = "CAVAB / TANINAN MƏTN"; textSize = 13f
-            setTextColor(Color.rgb(105, 190, 255)); typeface = android.graphics.Typeface.DEFAULT_BOLD
-            setPadding(dp(2), dp(2), dp(2), dp(5))
-        })
         val resultScroll = ScrollView(this).apply {
             isFillViewport = true; setBackgroundColor(Color.rgb(23, 31, 43))
         }
-        testResult = TextView(this).apply {
-            text = "Şəkildəki mətn burada görünəcək."
-            textSize = 15f; setTextColor(Color.WHITE); setPadding(dp(12), dp(12), dp(12), dp(12))
+        val resultContent = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(10), dp(8), dp(10), dp(12))
         }
-        resultScroll.addView(testResult)
+        resultContent.addView(TextView(this).apply {
+            text = "OXUNAN TEST MƏTNİ"; textSize = 13f
+            setTextColor(Color.rgb(105, 190, 255)); typeface = android.graphics.Typeface.DEFAULT_BOLD
+            setPadding(dp(2), dp(2), dp(2), dp(5))
+        })
+        testResult = TextView(this).apply {
+            text = "Şəkildəki suallar və cavab variantları burada görünəcək."
+            textSize = 15f; setTextColor(Color.WHITE); setPadding(dp(2), dp(6), dp(2), dp(14))
+        }
+        resultContent.addView(testResult)
+        resultContent.addView(View(this).apply {
+            setBackgroundColor(Color.rgb(65, 83, 101))
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)).apply {
+            bottomMargin = dp(10)
+        })
+        resultContent.addView(TextView(this).apply {
+            text = "CAVABLAR VƏ İZAH"; textSize = 13f
+            setTextColor(Color.rgb(80, 220, 120)); typeface = android.graphics.Typeface.DEFAULT_BOLD
+            setPadding(dp(2), dp(2), dp(2), dp(5))
+        })
+        testAnswer = TextView(this).apply {
+            text = "Cavablar bu hissədə sual nömrəsi ilə ayrıca göstəriləcək."
+            textSize = 15f; setTextColor(Color.rgb(220, 230, 240))
+            setPadding(dp(2), dp(6), dp(2), dp(6))
+        }
+        resultContent.addView(testAnswer)
+        resultScroll.addView(resultContent)
         page.addView(resultScroll, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
         ).apply { topMargin = dp(2) })
@@ -258,6 +280,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         testPreview.setImageBitmap(scaled)
         testStatus.text = "Şəkil hazırdır. «Cavabı hazırla» düyməsinə toxunun."
         testResult.text = "Düyməyə toxunduqda şəkildən tanınan mətn burada görünəcək."
+        testAnswer.text = "Əvvəlcə test mətni oxunmalıdır. Cavablar bu hissədə ayrıca göstəriləcək."
     }
 
 
@@ -289,6 +312,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
         testStatus.text = "Şəkildəki yazılar telefonda oxunur..."
         testResult.text = "Bir az gözləyin..."
+        testAnswer.text = "Mətn oxunduqdan sonra cavablar bu hissədə ayrıca göstəriləcək."
         try {
             val bitmap = BitmapFactory.decodeByteArray(image, 0, image.size)
             val input = InputImage.fromBitmap(bitmap, 0)
@@ -299,20 +323,24 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     if (recognized.isBlank()) {
                         testStatus.text = "Mətn tapılmadı. Şəkli daha aydın və düz çəkin."
                         testResult.text = "Heç bir yazı tanınmadı."
+                        testAnswer.text = "Cavab hazırlamaq mümkün deyil: əvvəlcə test mətni oxunmalıdır."
                     } else {
                         testStatus.text = "Mətn tanındı. İndi oxunuşun düzgünlüyünü yoxlayaq."
                         testResult.text = recognized
+                        testAnswer.text = "Mətn uğurla oxundu. Cavablar hələ hesablanmayıb. Bu versiyada cavab bölməsi ayrıca ayrılıb; avtomatik həll modulu növbəti mərhələdə əlavə edilməlidir."
                     }
                     recognizer.close()
                 }
                 .addOnFailureListener { error ->
                     testStatus.text = "Mətn oxunmadı: ${error.localizedMessage ?: "Naməlum xəta"}"
                     testResult.text = "Şəkli yenidən çəkin və ya qalereyadan başqa şəkil seçin."
+                    testAnswer.text = "Oxunmuş test olmadığı üçün cavab göstərilmir."
                     recognizer.close()
                 }
         } catch (e: Exception) {
             testStatus.text = "Şəkil emal edilə bilmədi: ${e.localizedMessage ?: "Naməlum xəta"}"
             testResult.text = "Başqa şəkil ilə yenidən yoxlayın."
+            testAnswer.text = "Oxunmuş test olmadığı üçün cavab göstərilmir."
         }
     }
 
