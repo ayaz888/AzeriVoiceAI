@@ -758,8 +758,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             statusView?.text = "Əvvəlcə mətni tərcümə edin."
             return
         }
+        // Keep the completed pair in history, then clear the working area for the next conversation.
         saveTouristTranslation(original, translated, sourceCode, latestTranslationCode)
-        statusView?.text = "Tərcümə tarixçəyə saxlanıldı."
+        touristInput?.setText("")
+        translatedView?.text = "Tərcümə burada görünəcək."
+        latestTranslation = ""
+        statusView?.text = "Tərcümə tarixçəyə saxlanıldı. Yuxarıdakı sahə yeni tərcümə üçün təmizləndi."
     }
 
     private fun correctSpelling(input: String, code: String): String {
