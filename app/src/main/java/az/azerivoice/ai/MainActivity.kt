@@ -63,17 +63,17 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private fun buildScreen() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(18, 22, 18, 18)
+            setPadding(dp(16), dp(18), dp(16), dp(14))
             setBackgroundColor(Color.rgb(8, 15, 25))
         }
         root.addView(TextView(this).apply {
             text = "AzeriVoice AI"; textSize = 29f; setTextColor(Color.rgb(235, 250, 250))
-            gravity = Gravity.CENTER; setPadding(0, 8, 0, 4)
+            gravity = Gravity.CENTER; setPadding(0, dp(8), 0, dp(4))
         })
         root.addView(TextView(this).apply {
             text = "Danışığı mətnə çevir • Qeydləri saxla • Tərcümə et"
             textSize = 13f; setTextColor(Color.LTGRAY); gravity = Gravity.CENTER
-            setPadding(0, 0, 0, 16)
+            setPadding(0, 0, 0, dp(12))
         })
         val tabs = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         tabs.addView(makeButton("Dərs qeydi") {
@@ -111,17 +111,17 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         root.addView(targetSpinner)
         status = TextView(this).apply {
             text = "Mikrofon düyməsinə toxunaraq danışın."
-            textSize = 14f; setTextColor(Color.rgb(255, 204, 90)); setPadding(2, 14, 2, 10)
+            textSize = 14f; setTextColor(Color.rgb(255, 204, 90)); setPadding(dp(2), dp(10), dp(2), dp(8))
         }
         root.addView(status)
         val mic = makeButton("🎙 Danışığı dinlə və mətnə çevir") { startSpeech() }
-        root.addView(mic, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 56))
+        root.addView(mic, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52)))
         notes = EditText(this).apply {
             hint = "Danışıq mətni burada görünəcək. Mətni redaktə edə bilərsiniz."
             textSize = 17f; gravity = Gravity.TOP
             inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE or android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
-            setTextColor(Color.WHITE); setHintTextColor(Color.GRAY); setPadding(14, 14, 14, 14)
-            background = roundedBackground(Color.rgb(20, 32, 45), 18); minLines = 6
+            setTextColor(Color.WHITE); setHintTextColor(Color.GRAY); setPadding(dp(12), dp(12), dp(12), dp(12))
+            background = roundedBackground(Color.rgb(20, 32, 45), 18); minLines = 4
         }
         root.addView(notes, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f).apply { topMargin = 10 })
         val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
@@ -135,7 +135,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         root.addView(actions2)
         root.addView(TextView(this).apply {
             text = "Nitqin tanınması və səsləndirmə telefondakı dil paketlərindən asılıdır. Tərcümə üçün internet lazımdır."
-            textSize = 11f; setTextColor(Color.LTGRAY); setPadding(2, 10, 2, 0)
+            textSize = 11f; setTextColor(Color.LTGRAY); setPadding(dp(2), dp(8), dp(2), 0)
         })
         setContentView(root)
         notes.setText(getPreferences(MODE_PRIVATE).getString("saved_note", ""))
@@ -145,33 +145,33 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private fun buildTestScreen() {
         val page = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(18, 14, 18, 14)
+            setPadding(dp(14), dp(10), dp(14), dp(10))
             setBackgroundColor(Color.rgb(8, 15, 25))
         }
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        header.addView(makeButton("‹ Geri") { buildScreen() }, LinearLayout.LayoutParams(88, 48))
+        header.addView(makeButton("‹ Geri") { buildScreen() }, LinearLayout.LayoutParams(dp(76), dp(44)))
         header.addView(TextView(this).apply {
             text = "ŞƏKİLDƏN TEST"; textSize = 19f; setTextColor(Color.rgb(235, 250, 250))
-            gravity = Gravity.CENTER_VERTICAL; setPadding(12, 0, 0, 0)
+            gravity = Gravity.CENTER_VERTICAL; setPadding(dp(8), 0, 0, 0)
             typeface = android.graphics.Typeface.DEFAULT_BOLD
-        }, LinearLayout.LayoutParams(0, 48, 1f))
+        }, LinearLayout.LayoutParams(0, dp(44), 1f))
         page.addView(header)
         page.addView(TextView(this).apply {
             text = "Şəkli çək və ya seç, sonra «Cavabı hazırla» düyməsinə toxun."
-            textSize = 14f; setTextColor(Color.rgb(177, 190, 207)); setPadding(2, 8, 2, 12)
+            textSize = 14f; setTextColor(Color.rgb(177, 190, 207)); setPadding(dp(2), dp(6), dp(2), dp(8))
         })
 
         page.addView(TextView(this).apply {
             text = "AÇARSIZ TEST REJİMİ • Telefon şəkildən yazıları oxuyur. Cavabın avtomatik həlli hələ məhduddur."
             textSize = 13f; setTextColor(Color.rgb(105, 190, 255))
-            setPadding(4, 8, 4, 12)
+            setPadding(dp(4), dp(6), dp(4), dp(8))
         })
 
         val imageCard = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; setPadding(12, 12, 12, 12)
+            orientation = LinearLayout.VERTICAL; setPadding(dp(10), dp(10), dp(10), dp(10))
             background = roundedBackground(Color.rgb(18, 31, 45), 18)
         }
         imageCard.addView(TextView(this).apply {
@@ -183,8 +183,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             contentDescription = "Test şəklinin önizləməsi"
         }
         imageCard.addView(testPreview, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, 160
-        ).apply { topMargin = 8; bottomMargin = 8 })
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(minOf(150, (resources.displayMetrics.heightPixels / resources.displayMetrics.density * 0.19f).toInt()))
+        ).apply { topMargin = dp(6); bottomMargin = dp(6) })
         val pickers = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         pickers.addView(makeButton("📷 Şəkil çək") {
             try {
@@ -202,13 +202,13 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 }
                 startActivityForResult(capture, 2002)
             } catch (_: Exception) { testStatus.text = "Kamera açıla bilmədi." }
-        }, LinearLayout.LayoutParams(0, 48, 1f))
+        }, LinearLayout.LayoutParams(0, dp(44), 1f))
         pickers.addView(makeButton("▧ Qalereya") {
             val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                 addCategory(Intent.CATEGORY_OPENABLE); type = "image/*"
             }
             startActivityForResult(intent, 2001)
-        }, LinearLayout.LayoutParams(0, 48, 1f))
+        }, LinearLayout.LayoutParams(0, dp(44), 1f))
         imageCard.addView(pickers)
         page.addView(imageCard, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
@@ -216,27 +216,27 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
         testStatus = TextView(this).apply {
             text = "Şəkli əlavə etdikdən sonra «Cavabı hazırla» düyməsini basın."
-            textSize = 13f; setTextColor(Color.rgb(255, 204, 90)); setPadding(3, 10, 3, 8)
+            textSize = 13f; setTextColor(Color.rgb(255, 204, 90)); setPadding(dp(3), dp(8), dp(3), dp(6))
         }
         page.addView(testStatus)
         page.addView(makeButton("✓ Cavabı hazırla") { analyzeTestImage() },
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 52))
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)))
         page.addView(TextView(this).apply {
             text = "CAVAB / TANINAN MƏTN"; textSize = 13f
             setTextColor(Color.rgb(105, 190, 255)); typeface = android.graphics.Typeface.DEFAULT_BOLD
-            setPadding(2, 2, 2, 7)
+            setPadding(dp(2), dp(2), dp(2), dp(5))
         })
         val resultScroll = ScrollView(this).apply {
             isFillViewport = true; setBackgroundColor(Color.rgb(23, 31, 43))
         }
         testResult = TextView(this).apply {
             text = "Şəkildəki mətn burada görünəcək."
-            textSize = 15f; setTextColor(Color.WHITE); setPadding(14, 14, 14, 14)
+            textSize = 15f; setTextColor(Color.WHITE); setPadding(dp(12), dp(12), dp(12), dp(12))
         }
         resultScroll.addView(testResult)
         page.addView(resultScroll, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
-        ).apply { topMargin = 2 })
+        ).apply { topMargin = dp(2) })
         setContentView(page)
     }
 
@@ -315,24 +315,24 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         override fun onItemSelected(parent: AdapterView<*>?, view: android.view.View?, position: Int, id: Long) { onSelect(position) }
     }
 
-    private fun roundedBackground(color: Int, radiusDp: Int): GradientDrawable =
+    private fun dp(value: Int): Int =\n        (value * resources.displayMetrics.density + 0.5f).toInt()\n\n    private fun roundedBackground(color: Int, radiusDp: Int): GradientDrawable =
         GradientDrawable().apply {
             setColor(color)
-            cornerRadius = radiusDp * resources.displayMetrics.density
+            cornerRadius = dp(radiusDp).toFloat()
         }
 
     private fun makeButton(label: String, action: () -> Unit): Button =
         Button(this).apply {
             text = label
             isAllCaps = false
-            textSize = 12f
-            minHeight = 48
+            textSize = if (resources.displayMetrics.widthPixels / resources.displayMetrics.density < 360f) 10.5f else 12f
+            minHeight = dp(44)
             setTextColor(Color.rgb(235, 250, 250))
             background = roundedBackground(Color.rgb(25, 65, 75), 14)
             elevation = 2f
-            setPadding(10, 8, 10, 8)
+            setPadding(dp(6), dp(6), dp(6), dp(6))
             setOnClickListener { action() }
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(4, 5, 4, 5) }
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dp(3), dp(4), dp(3), dp(4)) }
         }
 
     private fun startSpeech() {
