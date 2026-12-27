@@ -449,7 +449,6 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                                 touristFinalizing -> {
                                     touristDraft = (touristDraft + " " + spoken).trim()
                                     touristFinalizing = false
-                                    handler.removeCallbacksAndMessages(null)
                                     translateTouristVoice(touristDraft)
                                 }
                                 isTouristRecording -> {
