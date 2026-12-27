@@ -255,12 +255,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 val body = JSONObject().put("contents", org.json.JSONArray().put(
                     JSONObject().put("parts", parts)
                 )).put("generationConfig", JSONObject().put("temperature", 0.1))
-                val endpoint = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=" +
-                    URLEncoder.encode(key, "UTF-8")
+                val endpoint = "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent"
                 val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
                     requestMethod = "POST"; connectTimeout = 20000; readTimeout = 60000
                     doOutput = true
                     setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                    setRequestProperty("x-goog-api-key", key)
                 }
                 conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
                 val code = conn.responseCode
