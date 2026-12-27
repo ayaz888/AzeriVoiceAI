@@ -456,12 +456,14 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             val option=answer.optString("option","").uppercase(Locale.ROOT)
             if(option.isBlank()) continue
             val exactText=answer.optString("option_text","").trim()
-            val candidates=recognizedLines.filter { (line,_) ->
-                val clean=line.trim()
-                if(exactText.length>=5) clean.contains(exactText,ignoreCase=true)
-                else Regex("^\${option}[.)、: -].*",RegexOption.IGNORE_CASE).containsMatchIn(clean)
+            // Əvvəlcə AI-nin qaytardığı tam variant mətnini axtarırıq.
+            // OCR xırda fərqlə oxuyubsa, sonra variant hərfi ilə ehtiyat axtarış edirik.
+            val exactCandidates=recognizedLines.filter { (line,_) ->
+                exactText.length>=5 && line.contains(exactText,ignoreCase=true)
             }
-            val box=candidates.firstOrNull()?.second ?: continue
+            val letterPattern=Regex("^\\s*[\\(\\[]?\\s*${Regex.escape(option)}\\s*[\\)\\].、:;\\-]\\s*.*",RegexOption.IGNORE_CASE)
+            val fallbackCandidates=recognizedLines.filter { (line,_) -> letterPattern.matches(line) }
+            val box=(exactCandidates.firstOrNull() ?: fallbackCandidates.firstOrNull())?.second ?: continue
             val expanded=Rect(box).apply { inset(-dp(4),-dp(3)) }
             canvas.drawRoundRect(expanded.left.toFloat(),expanded.top.toFloat(),expanded.right.toFloat(),
                 expanded.bottom.toFloat(),10f,10f,paint)
