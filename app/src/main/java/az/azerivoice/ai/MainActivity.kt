@@ -414,7 +414,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 }
             } catch(e:Exception) {
                 runOnUiThread {
-                    testStatus.text="Süni intellekt cavabı alınmadı: \${e.message ?: "Xəta"}"
+                    testStatus.text="Süni intellekt cavabı alınmadı: ${e.message ?: "Xəta"}"
                     testAnswer.text="İnterneti və API açarını yoxlayın. Yenidən şəkil seçərək təkrar cəhd edə bilərsiniz."
                     aiRequestInProgress=false
                 }
@@ -497,7 +497,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             cipher.init(Cipher.ENCRYPT_MODE,secret)
             val packed=cipher.iv+cipher.doFinal(value.toByteArray(Charsets.UTF_8))
             getPreferences(MODE_PRIVATE).edit().putString("openai_key_enc",Base64.encodeToString(packed,Base64.NO_WRAP)).apply()
-        } catch(e:Exception) { testStatus.text="Açarı təhlükəsiz saxlamaq mümkün olmadı: \${e.message}" }
+        } catch(e:Exception) { testStatus.text="Açarı təhlükəsiz saxlamaq mümkün olmadı: ${e.message}" }
     }
 
     private fun readApiKey():String? {
