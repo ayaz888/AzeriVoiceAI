@@ -449,7 +449,13 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 setPadding(dp(12),dp(10),dp(8),dp(10));background=rounded(card,Color.rgb(42,64,75),12)
             }
             item.addView(column(label(date+"  ·  "+languageName(from)+" → "+languageName(to),10f,blue,true),label(preview,14f,white,true).apply{setPadding(0,dp(5),0,0)}),LinearLayout.LayoutParams(0,-2,1f))
-            item.addView(label("›",26f,muted,true).apply{gravity=Gravity.CENTER}.also{it.layoutParams=LinearLayout.LayoutParams(dp(30),dp(40))})
+            item.addView(actionButton("🔊",blue){
+                speakWithLanguage(translated,to,"history_translation_$i")
+            }.apply{
+                textSize=18f
+                layoutParams=LinearLayout.LayoutParams(dp(48),dp(44)).apply{marginStart=dp(6)}
+                contentDescription="Tarixçədəki tərcüməni səsləndir"
+            })
             item.layoutParams=LinearLayout.LayoutParams(-1,-2).apply{bottomMargin=dp(8)}
             item.setOnClickListener{
                 latestTranslation=translated;latestTranslationCode=to
@@ -482,6 +488,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         content.addView(label("SƏNİN DEDİYİN",11f,muted,true));content.addView(originalEdit)
         content.addView(label("TƏRCÜMƏ · "+languageName(to),11f,blue,true).apply{setPadding(0,dp(12),0,dp(5))})
         content.addView(translatedEdit)
+        content.addView(actionButton("🔊  Tərcüməni səsləndir",blue){
+            speakWithLanguage(translatedEdit.text.toString(),to,"history_detail_$index")
+        }.apply{layoutParams=LinearLayout.LayoutParams(-1,-2).apply{topMargin=dp(8)}})
         AlertDialog.Builder(this).setTitle("Tərcümə · $date").setView(content)
             .setPositiveButton("Yadda saxla"){_,_->
                 val original=originalEdit.text.toString().trim();val translated=translatedEdit.text.toString().trim()
@@ -748,19 +757,42 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun speakWithLanguage(text: String, code: String, utteranceId: String, done: (() -> Unit)? = null) {
-        val locale = Locale.forLanguageTag(code)
-        val result = tts.setLanguage(locale)
+        if (text.isBlank()) {
+            statusView?.text = "Səsləndirmək üçün mətn yoxdur."
+            return
+        }
+        val requestedTag = when (code) {
+            "az" -> "az-AZ"
+            "en" -> "en-US"
+            "tr" -> "tr-TR"
+            "ru" -> "ru-RU"
+            else -> code
+        }
+        var selectedLocale = Locale.forLanguageTag(requestedTag)
+        var result = tts.setLanguage(selectedLocale)
+        var fallbackUsed = false
+
+        // Many Android TTS engines do not ship an Azerbaijani voice. Try Azerbaijani first,
+        // then Turkish as the closest commonly available fallback instead of silently doing nothing.
+        if ((result == TextToSpeech.LANG_MISSING_DATA || result == TextToSpeech.LANG_NOT_SUPPORTED) && code == "az") {
+            selectedLocale = Locale.forLanguageTag("tr-TR")
+            result = tts.setLanguage(selectedLocale)
+            fallbackUsed = result >= TextToSpeech.LANG_AVAILABLE
+        }
         if (result == TextToSpeech.LANG_MISSING_DATA || result == TextToSpeech.LANG_NOT_SUPPORTED) {
-            statusView?.text = "${languageName(code)} üçün telefonda səs paketi yoxdur."
+            statusView?.text = "${languageName(code)} üçün səs paketi telefonda yoxdur. Google Speech Services / Text-to-Speech ayarlarından səs məlumatlarını quraşdırın."
             done?.invoke()
             return
+        }
+        if (fallbackUsed) {
+            statusView?.text = "Azərbaycan dili səsi tapılmadı; yaxın alternativ kimi türk dili səsi istifadə olunur."
         }
         if (done != null) {
             tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                 override fun onStart(id: String?) {}
                 override fun onDone(id: String?) { runOnUiThread { done() } }
                 @Deprecated("Deprecated in Java")
-                override fun onError(id: String?) { runOnUiThread { done() } }
+                override fun onError(id: String?) { runOnUiThread { statusView?.text = "Səsləndirmə zamanı xəta baş verdi."; done() } }
             })
         }
         tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
@@ -985,7 +1017,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
     override fun onInit(result: Int) {
-        if (result == TextToSpeech.SUCCESS) tts.language = Locale.forLanguageTag("az-AZ")
+        if (result == TextToSpeech.SUCCESS) {
+            // Set a safe default only; the requested translation language is selected per utterance.
+            tts.language = Locale.getDefault()
+        }
     }
 
     override fun onDestroy() {
