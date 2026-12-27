@@ -695,10 +695,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             statusView?.text = "Mənbə və hədəf dilləri fərqli seçin."
             return
         }
+        touristFromCode = sourceCode
+        touristToCode = targetCode
         statusView?.text = "Tərcümə edilir..."
         worker.execute {
             try {
-                val translated = requestTranslation(text, sourceCode, targetCode)
+                val translated = requestTranslation(text, touristFromCode, touristToCode)
                 runOnUiThread {
                     latestTranslation = translated
                     latestTranslationCode = targetCode
