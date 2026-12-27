@@ -183,7 +183,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             contentDescription = "Test şəklinin önizləməsi"
         }
         imageCard.addView(testPreview, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, dp(minOf(150, (resources.displayMetrics.heightPixels / resources.displayMetrics.density * 0.19f).toInt()))
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(minOf(110, (resources.displayMetrics.heightPixels / resources.displayMetrics.density * 0.14f).toInt()))
         ).apply { topMargin = dp(6); bottomMargin = dp(6) })
         val pickers = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         pickers.addView(makeButton("📷 Şəkil çək") {
@@ -210,17 +210,23 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             startActivityForResult(intent, 2001)
         }, LinearLayout.LayoutParams(0, dp(44), 1f))
         imageCard.addView(pickers)
+        testStatus = TextView(this).apply {
+            text = "Əvvəlcə şəkil çəkin və ya qalereyadan seçin."
+            textSize = 13f; setTextColor(Color.rgb(255, 204, 90)); setPadding(dp(3), dp(5), dp(3), dp(3))
+        }
+        imageCard.addView(testStatus)
+        val prepareButton = makeButton("✓ CAVABI HAZIRLA") { analyzeTestImage() }.apply {
+            textSize = 15f
+            setTextColor(Color.WHITE)
+            background = roundedBackground(Color.rgb(20, 125, 85), 14)
+            minHeight = dp(54)
+        }
+        imageCard.addView(prepareButton, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(54)
+        ).apply { topMargin = dp(4) })
         page.addView(imageCard, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
         ).apply { topMargin = 10 })
-
-        testStatus = TextView(this).apply {
-            text = "Şəkli əlavə etdikdən sonra «Cavabı hazırla» düyməsini basın."
-            textSize = 13f; setTextColor(Color.rgb(255, 204, 90)); setPadding(dp(3), dp(8), dp(3), dp(6))
-        }
-        page.addView(testStatus)
-        page.addView(makeButton("✓ Cavabı hazırla") { analyzeTestImage() },
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)))
         page.addView(TextView(this).apply {
             text = "CAVAB / TANINAN MƏTN"; textSize = 13f
             setTextColor(Color.rgb(105, 190, 255)); typeface = android.graphics.Typeface.DEFAULT_BOLD
