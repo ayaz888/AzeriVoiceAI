@@ -348,10 +348,15 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun startLectureRecording() {
+        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+            statusView?.text = "Bu telefonda nitq tanıma xidməti yoxdur. Google nitq xidmətini quraşdırın."
+            return
+        }
         isLectureRecording = true
         lectureFinalizing = false
+        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         lectureButton?.text = "■  Səsli qeydi dayandır"
-        statusView?.text = "Dinləyir və nitqi mətnə çevirir..."
+        statusView?.text = "Mikrofon yoxlanır... ${languageName(lectureLanguageCode)} dilində danışın."
         listeningCode = lectureLanguageCode
         startRecognizer(lectureLanguageCode)
     }
@@ -360,6 +365,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         if (!isLectureRecording) return
         isLectureRecording = false
         lectureFinalizing = true
+        window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         lectureButton?.text = "●  Səsli qeydə başla"
         statusView?.text = "Nitq mətni tamamlanır və orfoqrafiya yoxlanılır..."
         try { recognizer?.stopListening() } catch (_: Exception) { lectureFinalizing = false }
@@ -615,13 +621,29 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                         statusView?.text = "Sözlər emal edilir..."
                     }
                     override fun onError(error: Int) {
-                        if (error == SpeechRecognizer.ERROR_CLIENT || error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY) return
-                        if (isLectureRecording || isTouristRecording || conversationActive) {
-                            if (!isTranslating) handler.postDelayed({
+                        val active = isLectureRecording || isTouristRecording || conversationActive
+                        if (lectureFinalizing) {
+                            lectureFinalizing = false
+                            statusView?.text = "Bu dildə səs tanınmadı. İnternet bağlantısını və telefonda həmin dil üçün nitq paketinin quraşdırıldığını yoxlayın."
+                            finishLectureRecognition()
+                            return
+                        }
+                        if (active && !isTranslating) {
+                            try { recognizer?.cancel() } catch (_: Exception) {}
+                            try { recognizer?.destroy() } catch (_: Exception) {}
+                            recognizer = null
+                            val delay = if (error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY) 1000L else 700L
+                            handler.postDelayed({
                                 if (isLectureRecording || isTouristRecording || conversationActive) startRecognizer(listeningCode)
-                            }, 650)
-                        } else {
-                            statusView?.text = "Nitq tanınmadı. Yenidən cəhd edin."
+                            }, delay)
+                        } else if (!active) {
+                            statusView?.text = when (error) {
+                                SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "İnternet bağlantısı yoxdur və ya nitq xidməti cavab vermir."
+                                SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE -> "Seçilmiş dil üçün nitq paketi mövcud deyil. Telefonda həmin dili endirin."
+                                SpeechRecognizer.ERROR_AUDIO -> "Mikrofon səsi alınmadı. Mikrofon icazəsini və digər tətbiqləri yoxlayın."
+                                SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "Səs eşidilmədi. Telefona yaxın və aydın danışın."
+                                else -> "Nitq tanınmadı (xəta kodu: $error). Yenidən cəhd edin."
+                            }
                         }
                     }
                     override fun onResults(results: Bundle?) {
@@ -677,6 +699,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 putExtra(RecognizerIntent.EXTRA_ONLY_RETURN_LANGUAGE_PREFERENCE, false)
                 putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
                 putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
+                putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, false)
                 putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, packageName)
                 // Give Android speech services extra time to finalize longer lecture sentences.
                 putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1800L)
@@ -690,8 +713,16 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 }
             }
             recognizer?.startListening(intent)
-        } catch (_: Exception) {
-            statusView?.text = "Mikrofon açıla bilmədi. Yenidən yoxlayın."
+        } catch (e: Exception) {
+            val active = isLectureRecording || isTouristRecording || conversationActive
+            statusView?.text = "Nitq xidməti başlaya bilmədi: ${e.javaClass.simpleName}. Mikrofon icazəsini və dil paketini yoxlayın."
+            if (active) {
+                try { recognizer?.destroy() } catch (_: Exception) {}
+                recognizer = null
+                handler.postDelayed({
+                    if (isLectureRecording || isTouristRecording || conversationActive) startRecognizer(listeningCode)
+                }, 1200)
+            }
         }
     }
 
@@ -1007,6 +1038,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun finishLectureRecognition() {
+        window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         statusView?.text = "Mətn hazırdır (${languageName(lectureLanguageCode)}). İstəsəniz Azərbaycan dilinə tərcümə edin."
     }
 
