@@ -315,7 +315,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         override fun onItemSelected(parent: AdapterView<*>?, view: android.view.View?, position: Int, id: Long) { onSelect(position) }
     }
 
-    private fun dp(value: Int): Int =\n        (value * resources.displayMetrics.density + 0.5f).toInt()\n\n    private fun roundedBackground(color: Int, radiusDp: Int): GradientDrawable =
+    private fun dp(value: Int): Int =
+        (value * resources.displayMetrics.density + 0.5f).toInt()
+
+    private fun roundedBackground(color: Int, radiusDp: Int): GradientDrawable =
         GradientDrawable().apply {
             setColor(color)
             cornerRadius = dp(radiusDp).toFloat()
