@@ -538,7 +538,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                         }
                     }
                     override fun onResults(results: Bundle?) {
-                        val spoken = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
+                        val candidates = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty()
+                        val confidences = results?.getFloatArray(SpeechRecognizer.CONFIDENCE_SCORES)
+                        val spoken = if (candidates.isEmpty()) null else if (confidences != null && confidences.size == candidates.size) {
+                            candidates.indices.maxByOrNull { confidences[it] }?.let { candidates[it] }
+                        } else candidates.firstOrNull()
                         if (!spoken.isNullOrBlank()) {
                             when {
                                 lectureFinalizing -> {
@@ -579,9 +583,20 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE, lang)
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, lang)
+                putExtra(RecognizerIntent.EXTRA_ONLY_RETURN_LANGUAGE_PREFERENCE, false)
                 putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
                 putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, packageName)
+                // Give Android speech services extra time to finalize longer lecture sentences.
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1800L)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1200L)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 5000L)
+                if (android.os.Build.VERSION.SDK_INT >= 33) {
+                    putStringArrayListExtra(
+                        RecognizerIntent.EXTRA_BIASING_STRINGS,
+                        arrayListOf("Azərbaycan", "mühazirə", "mövzu", "nəticə", "təhlil", "nəzəriyyə", "tarix", "ədəbiyyat", "riyaziyyat", "biologiya", "coğrafiya", "iqtisadiyyat")
+                    )
+                }
             }
             recognizer?.startListening(intent)
         } catch (_: Exception) {
@@ -809,7 +824,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             .put("date", System.currentTimeMillis())
         records.put(item)
         prefs.edit().putString("notes", records.toString()).apply()
-        statusView?.text = "Qeyd telefonda yadda saxlanıldı."
+        // After saving, clear the draft area so it is ready for the next note.
+        lectureText?.setText("")
+        statusView?.text = "Qeyd saxlanıldı. Orta sahə növbəti qeyd üçün təmizləndi."
         renderLectureNotes()
     }
 
