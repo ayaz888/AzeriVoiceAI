@@ -51,6 +51,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private var conversationActive = false
     private var isTranslating = false
     private var listeningCode = "az"
+    private var lectureLanguageCode = "en"
+    private var lectureTranslation = ""
+    private var lectureLanguageSpinner: Spinner? = null
+    private var lectureTranslatedView: TextView? = null
     private var sourceCode = "az"
     private var targetCode = "en"
     private var latestTranslation = ""
@@ -160,6 +164,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val status = label("Hazırdır. Yazmağa başlamaq üçün düyməyə toxun.", 13f, green)
         statusView = status
         root.addView(panel(status))
+        lectureLanguageSpinner = languageSpinner().apply {
+            setSelection(languages.indexOfFirst { it.code == lectureLanguageCode }.coerceAtLeast(0))
+            onItemSelectedListener = spinnerListener { lectureLanguageCode = languages[it].code }
+        }
+        root.addView(spinnerPanel("DANIŞIQ / DƏRSİN DİLİ", lectureLanguageSpinner!!))
+        root.addView(label("Danışılan dilə uyğun seçim edin.",11f,muted))
         val rec = actionButton("●  Səsli qeydə başla", green) { toggleLectureRecording() }
         lectureButton = rec
         root.addView(rec)
@@ -185,6 +195,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
         lectureText = edit
         root.addView(edit, LinearLayout.LayoutParams(-1, dp(170)))
+        root.addView(actionButton("Azərbaycan dilinə tərcümə et", blue) { translateLectureDraft() })
+        lectureTranslatedView = label("Azərbaycan dilinə tərcümə burada görünəcək.",14f,white)
+        root.addView(panel(lectureTranslatedView!!))
         root.addView(row(
             actionButton("Yadda saxla", green) { saveLectureNote() },
             actionButton("Qeydlərim", blue) { showNoteHistory() }
@@ -320,8 +333,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         lectureFinalizing = false
         lectureButton?.text = "■  Səsli qeydi dayandır"
         statusView?.text = "Dinləyir və nitqi mətnə çevirir..."
-        listeningCode = "az"
-        startRecognizer("az")
+        listeningCode = lectureLanguageCode
+        startRecognizer(lectureLanguageCode)
     }
 
     private fun stopLectureRecording() {
@@ -332,7 +345,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         statusView?.text = "Nitq mətni tamamlanır və orfoqrafiya yoxlanılır..."
         try { recognizer?.stopListening() } catch (_: Exception) { lectureFinalizing = false }
         handler.postDelayed({
-            if (lectureFinalizing) { lectureFinalizing = false; correctLectureDraft() }
+            if (lectureFinalizing) { lectureFinalizing = false; finishLectureRecognition() }
         }, 1400)
     }
 
@@ -404,7 +417,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL
                 setPadding(dp(12),dp(10),dp(8),dp(10)); background=rounded(card,Color.rgb(42,64,75),12)
             }
-            item.addView(column(label(date,10f,green,true),label(preview,14f,white,true).apply{setPadding(0,dp(5),0,0)}),LinearLayout.LayoutParams(0,-2,1f))
+            val noteLanguage = obj.optString("language","az")
+            item.addView(column(label(date+"  ·  "+languageName(noteLanguage),10f,green,true),label(preview,14f,white,true).apply{setPadding(0,dp(5),0,0)}),LinearLayout.LayoutParams(0,-2,1f))
             item.addView(label("›",26f,muted,true).apply{gravity=Gravity.CENTER}.also{it.layoutParams=LinearLayout.LayoutParams(dp(30),dp(40))})
             item.layoutParams=LinearLayout.LayoutParams(-1,-2).apply{bottomMargin=dp(8)}
             item.setOnClickListener{showLectureNoteDetail(i)}
@@ -577,7 +591,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                                         edit.setSelection(edit.text.length)
                                     }
                                     lectureFinalizing = false
-                                    correctLectureDraft()
+                                    finishLectureRecognition()
                                 }
                                 touristFinalizing -> {
                                     touristDraft = (touristDraft + " " + spoken).trim()
@@ -641,7 +655,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 edit.setSelection(edit.text.length)
             }
             statusView?.text = "Mətn tanındı. Yazı davam edir..."
-            handler.postDelayed({ if (isLectureRecording) startRecognizer("az") }, 400)
+            handler.postDelayed({ if (isLectureRecording) startRecognizer(lectureLanguageCode) }, 400)
             return
         }
         if (isTouristRecording || touristFinalizing) {
@@ -876,6 +890,34 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
     }
 
+    private fun finishLectureRecognition() {
+        statusView?.text = "Mətn hazırdır (${languageName(lectureLanguageCode)}). İstəsəniz Azərbaycan dilinə tərcümə edin."
+    }
+
+    private fun translateLectureDraft() {
+        val original = lectureText?.text?.toString()?.trim().orEmpty()
+        if (original.isBlank()) { statusView?.text = "Əvvəlcə səs yazın və ya mətn daxil edin."; return }
+        if (lectureLanguageCode == "az") {
+            lectureTranslation = original
+            lectureTranslatedView?.text = original
+            statusView?.text = "Mətn artıq Azərbaycan dilindədir."
+            return
+        }
+        statusView?.text = "Azərbaycan dilinə tərcümə olunur..."
+        worker.execute {
+            try {
+                val translated = requestTranslation(original, lectureLanguageCode, "az")
+                runOnUiThread {
+                    lectureTranslation = translated
+                    lectureTranslatedView?.text = translated
+                    statusView?.text = "Tərcümə hazırdır. Orijinal və tərcümə birlikdə saxlanacaq."
+                }
+            } catch (_: Exception) {
+                runOnUiThread { statusView?.text = "Tərcümə alınmadı. İnterneti yoxlayın." }
+            }
+        }
+    }
+
     private fun saveLectureNote() {
         val text = lectureText?.text?.toString()?.trim().orEmpty()
         if (text.isEmpty()) {
@@ -886,11 +928,15 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val records = try { JSONArray(prefs.getString("notes", "[]")) } catch (_: Exception) { JSONArray() }
         val item = JSONObject()
             .put("text", text)
+            .put("language", lectureLanguageCode)
+            .put("translatedAz", lectureTranslation)
             .put("date", System.currentTimeMillis())
         records.put(item)
         prefs.edit().putString("notes", records.toString()).apply()
         // After saving, clear the draft area so it is ready for the next note.
         lectureText?.setText("")
+        lectureTranslation = ""
+        lectureTranslatedView?.text = "Azərbaycan dilinə tərcümə burada görünəcək."
         statusView?.text = "Qeyd saxlanıldı. Orta sahə növbəti qeyd üçün təmizləndi."
         renderLectureNotes()
     }
