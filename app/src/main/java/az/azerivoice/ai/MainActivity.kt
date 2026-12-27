@@ -10,6 +10,7 @@ import android.view.Gravity
 import android.view.ViewGroup
 import android.widget.*
 import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
@@ -53,8 +54,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.statusBarColor = Color.rgb(10, 13, 18)
-        window.navigationBarColor = Color.rgb(10, 13, 18)
+        window.statusBarColor = Color.rgb(8, 15, 25)
+        window.navigationBarColor = Color.rgb(8, 15, 25)
         tts = TextToSpeech(this, this)
         buildScreen()
     }
@@ -62,11 +63,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private fun buildScreen() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(20, 24, 20, 18)
-            setBackgroundColor(Color.rgb(10, 13, 18))
+            setPadding(18, 22, 18, 18)
+            setBackgroundColor(Color.rgb(8, 15, 25))
         }
         root.addView(TextView(this).apply {
-            text = "AzeriVoice AI"; textSize = 28f; setTextColor(Color.WHITE)
+            text = "AzeriVoice AI"; textSize = 29f; setTextColor(Color.rgb(235, 250, 250))
             gravity = Gravity.CENTER; setPadding(0, 8, 0, 4)
         })
         root.addView(TextView(this).apply {
@@ -120,7 +121,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             textSize = 17f; gravity = Gravity.TOP
             inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE or android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
             setTextColor(Color.WHITE); setHintTextColor(Color.GRAY); setPadding(14, 14, 14, 14)
-            setBackgroundColor(Color.rgb(29, 34, 43)); minLines = 6
+            background = roundedBackground(Color.rgb(20, 32, 45), 18); minLines = 6
         }
         root.addView(notes, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f).apply { topMargin = 10 })
         val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
@@ -145,7 +146,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val page = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(18, 14, 18, 14)
-            setBackgroundColor(Color.rgb(8, 12, 18))
+            setBackgroundColor(Color.rgb(8, 15, 25))
         }
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -153,7 +154,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
         header.addView(makeButton("‹ Geri") { buildScreen() }, LinearLayout.LayoutParams(88, 48))
         header.addView(TextView(this).apply {
-            text = "AI TEST HƏLLİ"; textSize = 20f; setTextColor(Color.WHITE)
+            text = "ŞƏKİLDƏN TEST"; textSize = 19f; setTextColor(Color.rgb(235, 250, 250))
             gravity = Gravity.CENTER_VERTICAL; setPadding(12, 0, 0, 0)
             typeface = android.graphics.Typeface.DEFAULT_BOLD
         }, LinearLayout.LayoutParams(0, 48, 1f))
@@ -171,14 +172,14 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
         val imageCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; setPadding(12, 12, 12, 12)
-            setBackgroundColor(Color.rgb(23, 31, 43))
+            background = roundedBackground(Color.rgb(18, 31, 45), 18)
         }
         imageCard.addView(TextView(this).apply {
             text = "TEST ŞƏKLİ"; textSize = 13f; setTextColor(Color.rgb(255, 204, 90))
             typeface = android.graphics.Typeface.DEFAULT_BOLD
         })
         testPreview = ImageView(this).apply {
-            setBackgroundColor(Color.rgb(13, 19, 28)); scaleType = ImageView.ScaleType.FIT_CENTER
+            background = roundedBackground(Color.rgb(10, 20, 31), 14); scaleType = ImageView.ScaleType.FIT_CENTER
             contentDescription = "Test şəklinin önizləməsi"
         }
         imageCard.addView(testPreview, LinearLayout.LayoutParams(
@@ -312,11 +313,24 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         override fun onItemSelected(parent: AdapterView<*>?, view: android.view.View?, position: Int, id: Long) { onSelect(position) }
     }
 
+    private fun roundedBackground(color: Int, radiusDp: Int): GradientDrawable =
+        GradientDrawable().apply {
+            setColor(color)
+            cornerRadius = radiusDp * resources.displayMetrics.density
+        }
+
     private fun makeButton(label: String, action: () -> Unit): Button =
         Button(this).apply {
-            text = label; isAllCaps = false; textSize = 12f
+            text = label
+            isAllCaps = false
+            textSize = 12f
+            minHeight = 48
+            setTextColor(Color.rgb(235, 250, 250))
+            background = roundedBackground(Color.rgb(25, 65, 75), 14)
+            elevation = 2f
+            setPadding(10, 8, 10, 8)
             setOnClickListener { action() }
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(2, 3, 2, 3) }
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(4, 5, 4, 5) }
         }
 
     private fun startSpeech() {
