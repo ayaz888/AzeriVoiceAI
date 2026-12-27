@@ -43,6 +43,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private var recognizer: SpeechRecognizer? = null
     private var isLectureRecording = false
     private var lectureFinalizing = false
+    private var lectureAutoSaveOnFinish = false
     private var isTouristRecording = false
     private var touristFinalizing = false
     private var touristDraft = ""
@@ -176,8 +177,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         lectureButton = rec
         root.addView(rec)
         root.addView(actionButton("Mətnə çevir / yazını tamamla", blue) {
-            stopLectureRecording()
-            status.text = "Qeyd tamamlandı. Mətni redaktə edə və saxlaya bilərsiniz."
+            completeLectureNote()
         })
         root.addView(label("Yazı ilə qeyd", 17f, white, true).apply {
             setPadding(0, dp(18), 0, dp(8))
@@ -359,6 +359,15 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         statusView?.text = "Mikrofon yoxlanır... ${languageName(lectureLanguageCode)} dilində danışın."
         listeningCode = lectureLanguageCode
         startRecognizer(lectureLanguageCode)
+    }
+
+    private fun completeLectureNote() {
+        lectureAutoSaveOnFinish = true
+        if (isLectureRecording) {
+            stopLectureRecording()
+        } else {
+            saveLectureNote()
+        }
     }
 
     private fun stopLectureRecording() {
@@ -1039,7 +1048,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     private fun finishLectureRecognition() {
         window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        statusView?.text = "Mətn hazırdır (${languageName(lectureLanguageCode)}). İstəsəniz Azərbaycan dilinə tərcümə edin."
+        if (lectureAutoSaveOnFinish) {
+            lectureAutoSaveOnFinish = false
+            saveLectureNote()
+        } else {
+            statusView?.text = "Mətn hazırdır (${languageName(lectureLanguageCode)}). İstəsəniz Azərbaycan dilinə tərcümə edin."
+        }
     }
 
     private fun translateLectureDraft() {
