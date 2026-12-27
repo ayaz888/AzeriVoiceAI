@@ -47,6 +47,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private var listeningCode = "az"
     private var sourceCode = "az"
     private var targetCode = "en"
+    private var latestTranslation = ""
 
     private lateinit var page: LinearLayout
     private var statusView: TextView? = null
@@ -401,8 +402,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             try {
                 val translated = requestTranslation(text, from, to)
                 runOnUiThread {
+                    latestTranslation = translated
                     appendConversation("${languageName(to)}: $translated")
-                    translatedView?.text = translated
                     isTranslating = false
                     speakWithLanguage(translated, to, "live_translation") {
                         if (conversationActive) {
@@ -445,6 +446,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             try {
                 val translated = requestTranslation(text, sourceCode, targetCode)
                 runOnUiThread {
+                    latestTranslation = translated
                     translatedView?.text = translated
                     statusView?.text = "Tərcümə hazırdır."
                 }
@@ -470,8 +472,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun speakTranslated() {
-        val text = translatedView?.text?.toString()?.trim().orEmpty()
-        if (text.isEmpty() || text == "Tərcümə burada görünəcək.") {
+        val text = latestTranslation.trim()
+        if (text.isEmpty()) {
             statusView?.text = "Səsləndirmək üçün tərcümə yoxdur."
             return
         }
@@ -538,8 +540,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun shareTranslated() {
-        val text = translatedView?.text?.toString().orEmpty()
-        if (text.isBlank() || text == "Tərcümə burada görünəcək.") return
+        val text = latestTranslation
+        if (text.isBlank()) return
         val send = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
             putExtra(Intent.EXTRA_TEXT, text)
