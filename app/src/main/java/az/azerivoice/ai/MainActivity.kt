@@ -14,6 +14,9 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.util.Base64
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
 import java.io.ByteArrayOutputStream
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -229,6 +232,25 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         testResult.text = "Hələ cavab təhlili aparılmayıb."
     }
 
+
+    private fun highlightCorrectAnswers(answer: String): CharSequence {
+        val styled = SpannableString(answer)
+        var start = 0
+        while (start < answer.length) {
+            val foundEnd = answer.indexOf('\n', start)
+            val end = if (foundEnd < 0) answer.length else foundEnd
+            val line = answer.substring(start, end)
+            if (line.contains("Düzgün cavab", ignoreCase = true)) {
+                styled.setSpan(
+                    ForegroundColorSpan(Color.rgb(80, 220, 120)),
+                    start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                )
+            }
+            start = end + 1
+        }
+        return styled
+    }
+
     private fun analyzeTestImage() {
         val image = testImageBytes
         if (image == null) { testStatus.text = "Əvvəlcə şəkil çəkin və ya qalereyadan seçin."; return }
@@ -243,8 +265,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     You are an accurate educational test-solving assistant.
                     Read every visible question and all answer options in this image.
                     Identify the correct option for each question.
-                    Return question number, option letter, exact answer text, and a short explanation in Azerbaijani.
-                    If the image is unclear or the answer cannot be established confidently, say "Əmin deyiləm" and do not guess.
+                    Format each question as a separate block. Start the answer line exactly with "Düzgün cavab: [A/B/C/D] — [answer text]". Add a short "İzah:" line in Azerbaijani.
+                    If the image is unclear or the answer cannot be established confidently, write "Əmin deyiləm" instead of a guessed answer.
                     Do not omit visible questions. Separate each answer clearly.
                 """.trimIndent()
                 val parts = org.json.JSONArray()
@@ -277,7 +299,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 val answer = candidates.getJSONObject(0).getJSONObject("content")
                     .getJSONArray("parts").getJSONObject(0).getString("text")
                 runOnUiThread {
-                    testResult.text = answer
+                    testResult.text = highlightCorrectAnswers(answer)
                     testStatus.text = "Təhlil tamamlandı. Əmin olunmayan cavablar ayrıca göstərilib."
                 }
             } catch (e: Exception) {
