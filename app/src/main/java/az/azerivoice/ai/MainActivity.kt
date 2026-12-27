@@ -1,15 +1,30 @@
 package az.azerivoice.ai
 
+import android.Manifest
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.media.MediaRecorder
+import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup
 import android.widget.*
 import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 import java.net.HttpURLConnection
 import java.net.URLEncoder
 import java.net.URL
@@ -17,203 +32,657 @@ import java.util.Locale
 import java.util.concurrent.Executors
 
 class MainActivity : Activity(), TextToSpeech.OnInitListener {
-    private lateinit var notes: EditText
-    private lateinit var status: TextView
-    private lateinit var sourceSpinner: Spinner
-    private lateinit var targetSpinner: Spinner
-    private lateinit var tts: TextToSpeech
+    private val bg = Color.rgb(9, 13, 20)
+    private val card = Color.rgb(20, 34, 43)
+    private val green = Color.rgb(53, 190, 157)
+    private val blue = Color.rgb(67, 139, 224)
+    private val muted = Color.rgb(165, 181, 194)
+    private val white = Color.WHITE
+    private val handler = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor()
-    private var mode = "lecture"
-    private val languages = listOf(
-        "Azərbaycan dili" to "az", "English" to "en", "Türkçe" to "tr",
-        "Русский" to "ru", "العربية" to "ar", "Deutsch" to "de",
-        "Français" to "fr", "Español" to "es", "فارسی" to "fa",
-        "ქართული" to "ka", "中文" to "zh-CN"
-    )
+
+    private lateinit var tts: TextToSpeech
+    private var recognizer: SpeechRecognizer? = null
+    private var isLectureRecording = false
+    private var conversationActive = false
+    private var isTranslating = false
+    private var listeningCode = "az"
     private var sourceCode = "az"
     private var targetCode = "en"
+    private var mediaRecorder: MediaRecorder? = null
+    private var currentAudioPath: String? = null
+
+    private lateinit var page: LinearLayout
+    private var statusView: TextView? = null
+    private var lectureText: EditText? = null
+    private var touristInput: EditText? = null
+    private var translatedView: TextView? = null
+    private var sourceSpinner: Spinner? = null
+    private var targetSpinner: Spinner? = null
+    private var lectureButton: Button? = null
+    private var liveButton: Button? = null
+    private val languages = listOf(
+        Language("🇦🇿 Azərbaycan dili", "az", "az-AZ"),
+        Language("🇬🇧 English", "en", "en-US"),
+        Language("🇹🇷 Türkçe", "tr", "tr-TR"),
+        Language("🇷🇺 Русский", "ru", "ru-RU"),
+        Language("🇸🇦 العربية", "ar", "ar-SA"),
+        Language("🇩🇪 Deutsch", "de", "de-DE"),
+        Language("🇫🇷 Français", "fr", "fr-FR"),
+        Language("🇪🇸 Español", "es", "es-ES"),
+        Language("🇮🇷 فارسی", "fa", "fa-IR"),
+        Language("🇬🇪 ქართული", "ka", "ka-GE"),
+        Language("🇨🇳 中文", "zh-CN", "zh-CN")
+    )
+    private data class Language(val title: String, val code: String, val speechTag: String)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.statusBarColor = Color.rgb(10, 13, 18)
-        window.navigationBarColor = Color.rgb(10, 13, 18)
+        window.statusBarColor = bg
+        window.navigationBarColor = bg
         tts = TextToSpeech(this, this)
-        buildScreen()
+        showHome()
     }
 
-    private fun buildScreen() {
-        val root = LinearLayout(this).apply {
+    private fun basePage(): LinearLayout {
+        page = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(20, 24, 20, 18)
-            setBackgroundColor(Color.rgb(10, 13, 18))
+            setPadding(dp(20), dp(22), dp(20), dp(26))
+            setBackgroundColor(bg)
         }
-        root.addView(TextView(this).apply {
-            text = "AzeriVoice AI"; textSize = 28f; setTextColor(Color.WHITE)
-            gravity = Gravity.CENTER; setPadding(0, 8, 0, 4)
+        return page
+    }
+
+    private fun showHome() {
+        val root = basePage()
+        root.addView(row(
+            label("◉", 27f, green, true),
+            column(
+                label("VoiceMate", 27f, white, true),
+                label("Səsin və sözlərin köməkçisi", 12f, muted)
+            )
+        ))
+        root.addView(label("Salam! 👋", 29f, white, true).apply { setPadding(0, dp(34), 0, dp(3)) })
+        root.addView(label("Bu gün nə etmək istəyirsən?", 18f, white, true))
+        root.addView(label("Qeydlərini saxla, dilləri asanlıqla tərcümə et.", 13f, muted).apply {
+            setPadding(0, dp(7), 0, dp(22))
         })
-        root.addView(TextView(this).apply {
-            text = "Danışığı mətnə çevir • Qeydləri saxla • Tərcümə et"
-            textSize = 13f; setTextColor(Color.LTGRAY); gravity = Gravity.CENTER
-            setPadding(0, 0, 0, 16)
-        })
-        val tabs = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        tabs.addView(makeButton("Dərs qeydi") {
-            mode = "lecture"; status.text = "Dərs qeydi rejimi"; sourceSpinner.visibility = android.view.View.GONE
-            targetSpinner.visibility = android.view.View.GONE
-        })
-        tabs.addView(makeButton("Turist tərcüməsi") {
-            mode = "tourist"; status.text = "Danışıq və tərcümə rejimi"
-            sourceSpinner.visibility = android.view.View.VISIBLE
-            targetSpinner.visibility = android.view.View.VISIBLE
-        })
-        root.addView(tabs)
-        sourceSpinner = Spinner(this)
-        targetSpinner = Spinner(this)
-        val labels = languages.map { it.first }
-        val adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, labels).also {
-            it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
-        }
-        sourceSpinner.adapter = adapter
-        targetSpinner.adapter = adapter
-        sourceSpinner.setSelection(0)
-        targetSpinner.setSelection(1)
-        sourceSpinner.onItemSelectedListener = spinnerListener { sourceCode = languages[it].second }
-        targetSpinner.onItemSelectedListener = spinnerListener { targetCode = languages[it].second }
-        sourceSpinner.visibility = android.view.View.GONE
-        targetSpinner.visibility = android.view.View.GONE
-        root.addView(sourceSpinner)
-        val swap = makeButton("⇄ Dilləri dəyiş") {
-            val old = sourceSpinner.selectedItemPosition
-            sourceSpinner.setSelection(targetSpinner.selectedItemPosition)
-            targetSpinner.setSelection(old)
-        }
-        root.addView(swap)
-        root.addView(targetSpinner)
-        status = TextView(this).apply {
-            text = "Mikrofon düyməsinə toxunaraq danışın."
-            textSize = 14f; setTextColor(Color.rgb(255, 204, 90)); setPadding(2, 14, 2, 10)
-        }
-        root.addView(status)
-        val mic = makeButton("🎙 Danışığı dinlə və mətnə çevir") { startSpeech() }
-        root.addView(mic, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 56))
-        notes = EditText(this).apply {
-            hint = "Danışıq mətni burada görünəcək. Mətni redaktə edə bilərsiniz."
-            textSize = 17f; gravity = Gravity.TOP
-            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE or android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
-            setTextColor(Color.WHITE); setHintTextColor(Color.GRAY); setPadding(14, 14, 14, 14)
-            setBackgroundColor(Color.rgb(29, 34, 43)); minLines = 6
-        }
-        root.addView(notes, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f).apply { topMargin = 10 })
-        val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        actions.addView(makeButton("Tərcümə et") { translateText() })
-        actions.addView(makeButton("Səsləndir") { speakText() })
-        root.addView(actions)
-        val actions2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        actions2.addView(makeButton("Yadda saxla") { saveNote() })
-        actions2.addView(makeButton("Paylaş") { shareNote() })
-        actions2.addView(makeButton("Təmizlə") { notes.text.clear() })
-        root.addView(actions2)
-        root.addView(TextView(this).apply {
-            text = "Nitqin tanınması və səsləndirmə telefondakı dil paketlərindən asılıdır. Tərcümə üçün internet lazımdır."
-            textSize = 11f; setTextColor(Color.LTGRAY); setPadding(2, 10, 2, 0)
+        root.addView(homeCard(
+            "01  ·  QEYD", "Dərs qeydi", "Danış, yaz və qeydlərini mətn şəklində saxla.",
+            "🎙  Səsli qeyd", "✍  Yazılı qeyd", green
+        ) { showLecture() })
+        root.addView(homeCard(
+            "02  ·  TƏRCÜMƏ", "Turist tərcümə", "Dünyanın hər yerində insanlarla öz dilində danış.",
+            "⇄  Canlı danışıq", "文  Yazılı tərcümə", blue
+        ) { showTourist() })
+        root.addView(label("Sadə  •  Sürətli  •  Rahat", 12f, muted).apply {
+            gravity = Gravity.CENTER
+            setPadding(0, dp(24), 0, 0)
         })
         setContentView(root)
-        notes.setText(getPreferences(MODE_PRIVATE).getString("saved_note", ""))
     }
 
-    private fun spinnerListener(onSelect: (Int) -> Unit) = object : AdapterView.OnItemSelectedListener {
-        override fun onNothingSelected(parent: AdapterView<*>?) {}
-        override fun onItemSelected(parent: AdapterView<*>?, view: android.view.View?, position: Int, id: Long) { onSelect(position) }
-    }
-
-    private fun makeButton(label: String, action: () -> Unit): Button =
-        Button(this).apply {
-            text = label; isAllCaps = false; textSize = 12f
-            setOnClickListener { action() }
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(2, 3, 2, 3) }
+    private fun homeCard(
+        tag: String, title: String, description: String,
+        first: String, second: String, accent: Int, action: () -> Unit
+    ): View {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(17), dp(17), dp(17), dp(17))
+            background = rounded(if (accent == green) Color.rgb(17, 45, 43) else Color.rgb(20, 37, 59), accent, 18)
         }
+        box.addView(label(tag, 11f, accent, true))
+        box.addView(label(title, 24f, white, true).apply { setPadding(0, dp(10), 0, dp(5)) })
+        box.addView(label(description, 13f, muted))
+        val actions = row(
+            chip(first, accent),
+            chip(second, accent)
+        ).apply { setPadding(0, dp(14), 0, 0) }
+        box.addView(actions)
+        box.setOnClickListener { action() }
+        box.layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(15) }
+        return box
+    }
 
-    private fun startSpeech() {
-        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE, if (mode == "lecture") "az-AZ" else sourceCode)
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, if (mode == "lecture") "az-AZ" else sourceCode)
-            putExtra(RecognizerIntent.EXTRA_PROMPT, "Danışın")
-            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+    private fun showLecture() {
+        val root = basePage()
+        root.addView(header("Dərs qeydi"))
+        root.addView(label("Səsi yaz, mətnə çevir və qeydlərini saxla.", 13f, muted).apply {
+            setPadding(0, 0, 0, dp(15))
+        })
+        val status = label("Hazırdır. Yazmağa başlamaq üçün düyməyə toxun.", 13f, green)
+        statusView = status
+        root.addView(panel(status))
+        val rec = actionButton("●  Səsli qeydə başla", green) { toggleLectureRecording() }
+        lectureButton = rec
+        root.addView(rec)
+        root.addView(actionButton("Mətnə çevir / yazını tamamla", blue) {
+            stopLectureRecording()
+            status.text = "Qeyd tamamlandı. Mətni redaktə edə və saxlaya bilərsiniz."
+        })
+        root.addView(label("Yazı ilə qeyd", 17f, white, true).apply {
+            setPadding(0, dp(18), 0, dp(8))
+        })
+        val edit = EditText(this).apply {
+            hint = "Qeydinizi burada yazın və ya səsdən tanınan mətni redaktə edin..."
+            setHintTextColor(Color.rgb(112, 128, 143))
+            setTextColor(white)
+            textSize = 16f
+            gravity = Gravity.TOP
+            minLines = 6
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or
+                android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE or
+                android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+            setPadding(dp(13), dp(13), dp(13), dp(13))
+            background = rounded(Color.rgb(24, 31, 42), Color.rgb(48, 62, 76), 14)
+        }
+        lectureText = edit
+        root.addView(edit, LinearLayout.LayoutParams(-1, dp(170)))
+        root.addView(row(
+            actionButton("Yadda saxla", green) { saveLectureNote() },
+            actionButton("Qeydlərim", blue) { showNoteHistory() }
+        ))
+        root.addView(actionButton("‹  Əsas menyu", Color.rgb(48, 58, 70)) { stopLectureRecording(); showHome() })
+        setContentView(root)
+    }
+
+    private fun showTourist() {
+        val root = basePage()
+        root.addView(header("Turist tərcümə"))
+        root.addView(label("Danışın — VoiceMate hər iki tərəfin sözlərini tərcümə etsin.", 13f, muted).apply {
+            setPadding(0, 0, 0, dp(14))
+        })
+        val status = label("Danışıq dillərini seçin.", 13f, blue)
+        statusView = status
+        root.addView(panel(status))
+
+        root.addView(label("DANIŞIQ DİLLƏRİ", 11f, muted, true).apply {
+            setPadding(0, dp(14), 0, dp(6))
+        })
+        val languageRow = row()
+        sourceSpinner = languageSpinner()
+        targetSpinner = languageSpinner()
+        sourceSpinner?.setSelection(0)
+        targetSpinner?.setSelection(1)
+        sourceSpinner?.onItemSelectedListener = spinnerListener { sourceCode = languages[it].code }
+        targetSpinner?.onItemSelectedListener = spinnerListener { targetCode = languages[it].code }
+        languageRow.addView(spinnerPanel("Sənin dilin", sourceSpinner!!), LinearLayout.LayoutParams(0, -2, 1f))
+        languageRow.addView(spinnerPanel("Qarşı tərəf", targetSpinner!!), LinearLayout.LayoutParams(0, -2, 1f))
+        root.addView(languageRow)
+        root.addView(actionButton("⇄  Dilləri dəyiş", Color.rgb(44, 65, 88)) {
+            val a = sourceSpinner?.selectedItemPosition ?: 0
+            val b = targetSpinner?.selectedItemPosition ?: 1
+            sourceSpinner?.setSelection(b)
+            targetSpinner?.setSelection(a)
+        })
+
+        root.addView(actionButton("🎙  İkitərəfli canlı danışığı başlat", blue) {
+            if (conversationActive) stopConversation() else startConversation()
+        }.also { liveButton = it })
+        root.addView(label("Yazılı tərcümə", 17f, white, true).apply {
+            setPadding(0, dp(17), 0, dp(7))
+        })
+        val input = EditText(this).apply {
+            hint = "Mətni bura yazın..."
+            setHintTextColor(Color.rgb(112, 128, 143))
+            setTextColor(white)
+            textSize = 16f
+            minLines = 3
+            gravity = Gravity.TOP
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            setPadding(dp(13), dp(13), dp(13), dp(13))
+            background = rounded(Color.rgb(24, 31, 42), Color.rgb(48, 62, 76), 14)
+        }
+        touristInput = input
+        root.addView(input, LinearLayout.LayoutParams(-1, dp(105)))
+        root.addView(actionButton("Mətni tərcümə et", green) { translateManualText() })
+        val result = label("Tərcümə burada görünəcək.", 16f, white)
+        translatedView = result
+        root.addView(panel(result).apply { setPadding(dp(14), dp(14), dp(14), dp(14)) })
+        root.addView(row(
+            actionButton("🔊  Səsləndir", blue) { speakTranslated() },
+            actionButton("Paylaş", Color.rgb(48, 58, 70)) { shareTranslated() }
+        ))
+        root.addView(actionButton("‹  Əsas menyu", Color.rgb(48, 58, 70)) { stopConversation(); showHome() })
+        setContentView(root)
+    }
+
+    private fun startConversation() {
+        if (sourceCode == targetCode) {
+            statusView?.text = "Mənbə və hədəf dilləri fərqli seçin."
+            return
+        }
+        ensurePermission {
+            conversationActive = true
+            listeningCode = sourceCode
+            liveButton?.text = "■  Söhbəti dayandır"
+            statusView?.text = "Dinləyir: ${languageName(listeningCode)}. İndi danışa bilərsiniz."
+            startRecognizer(listeningCode)
+        }
+    }
+
+    private fun stopConversation() {
+        conversationActive = false
+        isTranslating = false
+        stopRecognizer()
+        tts.stop()
+        liveButton?.text = "🎙  İkitərəfli canlı danışığı başlat"
+        statusView?.text = "Canlı danışıq dayandırıldı."
+    }
+
+    private fun toggleLectureRecording() {
+        if (isLectureRecording) {
+            stopLectureRecording()
+        } else {
+            ensurePermission { startLectureRecording() }
+        }
+    }
+
+    private fun startLectureRecording() {
+        try {
+            val folder = File(filesDir, "voice_notes").apply { mkdirs() }
+            val file = File(folder, "voice_${System.currentTimeMillis()}.m4a")
+            val recorder = if (Build.VERSION.SDK_INT >= 31) MediaRecorder(this) else MediaRecorder()
+            recorder.setAudioSource(MediaRecorder.AudioSource.MIC)
+            recorder.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+            recorder.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+            recorder.setAudioEncodingBitRate(96000)
+            recorder.setAudioSamplingRate(44100)
+            recorder.setOutputFile(file.absolutePath)
+            recorder.prepare()
+            recorder.start()
+            mediaRecorder = recorder
+            currentAudioPath = file.absolutePath
+            isLectureRecording = true
+            lectureButton?.text = "■  Səsli qeydi dayandır"
+            statusView?.text = "Səs yazılır və nitq mətnə çevrilir..."
+            listeningCode = "az"
+            startRecognizer("az")
+        } catch (e: Exception) {
+            isLectureRecording = false
+            statusView?.text = "Səs yazısı başlaya bilmədi: mikrofon icazəsini yoxlayın."
+            releaseRecorder()
+        }
+    }
+
+    private fun stopLectureRecording() {
+        if (!isLectureRecording) return
+        isLectureRecording = false
+        stopRecognizer()
+        try { mediaRecorder?.stop() } catch (_: Exception) { currentAudioPath = null }
+        releaseRecorder()
+        lectureButton?.text = "●  Səsli qeydə başla"
+        statusView?.text = "Səs qeydi dayandırıldı. Mətni yoxlayıb yadda saxlayın."
+    }
+
+    private fun releaseRecorder() {
+        try { mediaRecorder?.reset() } catch (_: Exception) {}
+        try { mediaRecorder?.release() } catch (_: Exception) {}
+        mediaRecorder = null
+    }
+
+    private fun ensurePermission(action: () -> Unit) {
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            action()
+        } else {
+            pendingPermissionAction = action
+            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 701)
+        }
+    }
+
+    private var pendingPermissionAction: (() -> Unit)? = null
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 701) {
+            if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+                pendingPermissionAction?.invoke()
+            } else {
+                statusView?.text = "Səs funksiyası üçün mikrofon icazəsi lazımdır."
+            }
+            pendingPermissionAction = null
+        }
+    }
+
+    private fun startRecognizer(code: String) {
+        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+            statusView?.text = "Telefonda nitq tanıma xidməti yoxdur. Google nitq xidmətini quraşdırın."
+            return
         }
         try {
-            @Suppress("DEPRECATION")
-            startActivityForResult(intent, 1001)
-            status.text = "Dinləyir..."
+            if (recognizer == null) {
+                recognizer = SpeechRecognizer.createSpeechRecognizer(this)
+                recognizer?.setRecognitionListener(object : RecognitionListener {
+                    override fun onReadyForSpeech(params: Bundle?) {
+                        statusView?.text = "Dinləyir: ${languageName(listeningCode)}"
+                    }
+                    override fun onBeginningOfSpeech() {
+                        statusView?.text = "Danışın..."
+                    }
+                    override fun onRmsChanged(rmsdB: Float) {}
+                    override fun onBufferReceived(buffer: ByteArray?) {}
+                    override fun onEndOfSpeech() {
+                        statusView?.text = "Sözlər emal edilir..."
+                    }
+                    override fun onError(error: Int) {
+                        if (isLectureRecording || conversationActive) {
+                            if (!isTranslating) handler.postDelayed({
+                                if (isLectureRecording || conversationActive) startRecognizer(listeningCode)
+                            }, 650)
+                        } else {
+                            statusView?.text = "Nitq tanınmadı. Yenidən cəhd edin."
+                        }
+                    }
+                    override fun onResults(results: Bundle?) {
+                        val spoken = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
+                        if (!spoken.isNullOrBlank()) handleRecognized(spoken)
+                        else if (isLectureRecording || conversationActive) handler.postDelayed({
+                            if (isLectureRecording || conversationActive) startRecognizer(listeningCode)
+                        }, 350)
+                    }
+                    override fun onPartialResults(partialResults: Bundle?) {
+                        val partial = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
+                        if (!partial.isNullOrBlank() && isLectureRecording) statusView?.text = "Tanıyır: $partial"
+                    }
+                    override fun onEvent(eventType: Int, params: Bundle?) {}
+                })
+            }
+            listeningCode = code
+            recognizer?.cancel()
+            val lang = languages.firstOrNull { it.code == code }?.speechTag ?: code
+            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, lang)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, lang)
+                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+                putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, packageName)
+            }
+            recognizer?.startListening(intent)
         } catch (_: Exception) {
-            status.text = "Nitq tanıma xidməti tapılmadı. Google nitq xidmətini yoxlayın."
+            statusView?.text = "Mikrofon açıla bilmədi. Yenidən yoxlayın."
         }
     }
 
-    @Deprecated("Deprecated by Android; retained for compatibility")
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == 1001 && resultCode == RESULT_OK) {
-            val spoken = data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
-            if (!spoken.isNullOrBlank()) {
-                val old = notes.text.toString()
-                notes.setText(if (old.isBlank() || mode == "tourist") spoken else "$old\n$spoken")
-                status.text = "Nitq mətnə çevrildi"
-                if (mode == "tourist") translateText()
-            } else status.text = "Nitq tanınmadı. Yenidən cəhd edin."
+    private fun handleRecognized(spoken: String) {
+        if (isLectureRecording) {
+            val edit = lectureText
+            if (edit != null) {
+                val old = edit.text.toString().trim()
+                edit.setText(if (old.isBlank()) spoken else "$old\n$spoken")
+                edit.setSelection(edit.text.length)
+            }
+            statusView?.text = "Mətn tanındı. Yazı davam edir..."
+            handler.postDelayed({ if (isLectureRecording) startRecognizer("az") }, 400)
+            return
+        }
+        if (conversationActive) {
+            val from = listeningCode
+            val to = if (from == sourceCode) targetCode else sourceCode
+            appendConversation("${languageName(from)}: $spoken")
+            translateLive(spoken, from, to)
         }
     }
 
-    private fun translateText() {
-        val original = notes.text.toString().trim()
-        if (original.isEmpty()) { status.text = "Əvvəlcə danışın və ya mətn daxil edin."; return }
-        if (mode != "tourist") { status.text = "Tərcümə üçün Turist tərcüməsi rejiminə keçin."; return }
-        if (sourceCode == targetCode) { status.text = "Mənbə və hədəf dillər fərqlənməlidir."; return }
-        status.text = "Tərcümə edilir..."
+    private fun translateLive(text: String, from: String, to: String) {
+        isTranslating = true
+        statusView?.text = "Tərcümə edilir: ${languageName(from)} → ${languageName(to)}"
         worker.execute {
             try {
-                val q = URLEncoder.encode(original, "UTF-8")
-                val pair = URLEncoder.encode("$sourceCode|$targetCode", "UTF-8")
-                val conn = URL("https://api.mymemory.translated.net/get?q=$q&langpair=$pair").openConnection() as HttpURLConnection
-                conn.connectTimeout = 15000; conn.readTimeout = 15000
-                val json = conn.inputStream.bufferedReader().use { it.readText() }
-                conn.disconnect()
-                val translated = JSONObject(json).getJSONObject("responseData").getString("translatedText")
-                runOnUiThread { notes.setText(translated); status.text = "Tərcümə hazırdır: $sourceCode → $targetCode" }
+                val translated = requestTranslation(text, from, to)
+                runOnUiThread {
+                    appendConversation("${languageName(to)}: $translated")
+                    translatedView?.text = translated
+                    isTranslating = false
+                    speakWithLanguage(translated, to, "live_translation") {
+                        if (conversationActive) {
+                            listeningCode = to
+                            statusView?.text = "İndi ${languageName(to)} danışa bilər."
+                            startRecognizer(to)
+                        }
+                    }
+                }
             } catch (_: Exception) {
-                runOnUiThread { status.text = "Tərcümə alınmadı. İnterneti yoxlayın və yenidən cəhd edin." }
+                runOnUiThread {
+                    isTranslating = false
+                    statusView?.text = "Tərcümə alınmadı. İnternet bağlantısını yoxlayın."
+                    if (conversationActive) {
+                        listeningCode = to
+                        handler.postDelayed({ if (conversationActive) startRecognizer(to) }, 500)
+                    }
+                }
             }
         }
     }
 
-    private fun speakText() {
-        val text = notes.text.toString().trim()
-        if (text.isEmpty()) { status.text = "Səsləndirmək üçün mətn yoxdur."; return }
-        val code = if (mode == "lecture") "az" else targetCode
+    private fun appendConversation(line: String) {
+        val current = translatedView?.text?.toString().orEmpty()
+        translatedView?.text = if (current == "Tərcümə burada görünəcək.") line else "$current\n\n$line"
+    }
+
+    private fun translateManualText() {
+        val text = touristInput?.text?.toString()?.trim().orEmpty()
+        if (text.isEmpty()) {
+            statusView?.text = "Əvvəlcə mətn yazın."
+            return
+        }
+        if (sourceCode == targetCode) {
+            statusView?.text = "Mənbə və hədəf dilləri fərqli seçin."
+            return
+        }
+        statusView?.text = "Tərcümə edilir..."
+        worker.execute {
+            try {
+                val translated = requestTranslation(text, sourceCode, targetCode)
+                runOnUiThread {
+                    translatedView?.text = translated
+                    statusView?.text = "Tərcümə hazırdır."
+                }
+            } catch (_: Exception) {
+                runOnUiThread { statusView?.text = "Tərcümə alınmadı. İnterneti yoxlayın." }
+            }
+        }
+    }
+
+    private fun requestTranslation(text: String, from: String, to: String): String {
+        val q = URLEncoder.encode(text, "UTF-8")
+        val pair = URLEncoder.encode("$from|$to", "UTF-8")
+        val conn = URL("https://api.mymemory.translated.net/get?q=$q&langpair=$pair")
+            .openConnection() as HttpURLConnection
+        conn.connectTimeout = 15000
+        conn.readTimeout = 20000
+        return try {
+            val json = conn.inputStream.bufferedReader().use { it.readText() }
+            JSONObject(json).getJSONObject("responseData").getString("translatedText")
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    private fun speakTranslated() {
+        val text = translatedView?.text?.toString()?.trim().orEmpty()
+        if (text.isEmpty() || text == "Tərcümə burada görünəcək.") {
+            statusView?.text = "Səsləndirmək üçün tərcümə yoxdur."
+            return
+        }
+        speakWithLanguage(text, targetCode, "manual_translation") {
+            statusView?.text = "Səsləndirmə tamamlandı."
+        }
+    }
+
+    private fun speakWithLanguage(text: String, code: String, utteranceId: String, done: (() -> Unit)? = null) {
         val locale = Locale.forLanguageTag(code)
         val result = tts.setLanguage(locale)
-        if (result == TextToSpeech.LANG_MISSING_DATA || result == TextToSpeech.LANG_NOT_SUPPORTED)
-            status.text = "Bu dil üçün telefonda TTS səs paketi yoxdur."
-        else tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "azerivoice")
+        if (result == TextToSpeech.LANG_MISSING_DATA || result == TextToSpeech.LANG_NOT_SUPPORTED) {
+            statusView?.text = "${languageName(code)} üçün telefonda səs paketi yoxdur."
+            done?.invoke()
+            return
+        }
+        if (done != null) {
+            tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                override fun onStart(id: String?) {}
+                override fun onDone(id: String?) { runOnUiThread { done() } }
+                @Deprecated("Deprecated in Java")
+                override fun onError(id: String?) { runOnUiThread { done() } }
+            })
+        }
+        tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
     }
 
-    private fun saveNote() {
-        getPreferences(MODE_PRIVATE).edit().putString("saved_note", notes.text.toString()).apply()
-        status.text = "Qeyd telefonda saxlanıldı."
+    private fun saveLectureNote() {
+        val text = lectureText?.text?.toString()?.trim().orEmpty()
+        if (text.isEmpty() && currentAudioPath.isNullOrBlank()) {
+            statusView?.text = "Yadda saxlamaq üçün qeyd yoxdur."
+            return
+        }
+        val prefs = getSharedPreferences("voicemate", MODE_PRIVATE)
+        val records = try { JSONArray(prefs.getString("notes", "[]")) } catch (_: Exception) { JSONArray() }
+        val item = JSONObject()
+            .put("text", text)
+            .put("audio", currentAudioPath ?: "")
+            .put("date", System.currentTimeMillis())
+        records.put(item)
+        prefs.edit().putString("notes", records.toString()).apply()
+        statusView?.text = "Qeyd telefonda yadda saxlanıldı."
+        currentAudioPath = null
     }
 
-    private fun shareNote() {
-        val text = notes.text.toString()
-        if (text.isBlank()) { status.text = "Paylaşmaq üçün mətn yoxdur."; return }
-        val send = Intent(Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(Intent.EXTRA_TEXT, text) }
-        startActivity(Intent.createChooser(send, "Mətni paylaş"))
+    private fun showNoteHistory() {
+        val prefs = getSharedPreferences("voicemate", MODE_PRIVATE)
+        val records = try { JSONArray(prefs.getString("notes", "[]")) } catch (_: Exception) { JSONArray() }
+        if (records.length() == 0) {
+            AlertDialog.Builder(this).setTitle("Qeydlərim").setMessage("Hələ yadda saxlanmış qeyd yoxdur.")
+                .setPositiveButton("Bağla", null).show()
+            return
+        }
+        val entries = (0 until records.length()).map { i ->
+            val obj = records.getJSONObject(i)
+            val text = obj.optString("text")
+            val date = java.text.SimpleDateFormat("dd.MM.yyyy  HH:mm", Locale.getDefault()).format(java.util.Date(obj.optLong("date")))
+            "${date} — ${text.take(75).ifBlank { "Səs yazısı" }}"
+        }.reversed().toTypedArray()
+        AlertDialog.Builder(this).setTitle("Qeydlərim").setItems(entries) { _, which ->
+            val index = records.length() - 1 - which
+            val obj = records.getJSONObject(index)
+            lectureText?.setText(obj.optString("text"))
+            val audio = obj.optString("audio")
+            statusView?.text = if (audio.isNotBlank()) "Qeyd yükləndi. Səs faylı da saxlanılıb." else "Qeyd yükləndi."
+        }.setNegativeButton("Bağla", null).show()
     }
+
+    private fun shareTranslated() {
+        val text = translatedView?.text?.toString().orEmpty()
+        if (text.isBlank() || text == "Tərcümə burada görünəcək.") return
+        val send = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, text)
+        }
+        startActivity(Intent.createChooser(send, "Tərcüməni paylaş"))
+    }
+
+    private fun stopRecognizer() {
+        try { recognizer?.cancel() } catch (_: Exception) {}
+    }
+
+    private fun languageName(code: String) = languages.firstOrNull { it.code == code }?.title ?: code
+
+    private fun languageSpinner(): Spinner {
+        val spinner = Spinner(this)
+        val adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, languages.map { it.title })
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+        spinner.adapter = adapter
+        return spinner
+    }
+
+    private fun spinnerListener(onSelect: (Int) -> Unit) = object : AdapterView.OnItemSelectedListener {
+        override fun onNothingSelected(parent: AdapterView<*>?) {}
+        override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) { onSelect(position) }
+    }
+
+    private fun header(title: String): View {
+        val back = actionButton("‹  Əsas menyu", Color.rgb(43, 54, 67)) { stopLectureRecording(); stopConversation(); showHome() }
+        val titleView = label(title, 26f, white, true).apply { setPadding(0, dp(13), 0, dp(12)) }
+        return column(back, titleView)
+    }
+
+    private fun panel(view: View): View = LinearLayout(this).apply {
+        setPadding(dp(13), dp(11), dp(13), dp(11))
+        background = rounded(card, Color.rgb(42, 64, 75), 13)
+        addView(view)
+        layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) }
+    }
+
+    private fun spinnerPanel(title: String, spinner: Spinner): View = column(
+        label(title, 11f, muted, true),
+        spinner
+    ).apply {
+        setPadding(dp(9), dp(7), dp(7), dp(5))
+        background = rounded(card, Color.rgb(42, 64, 75), 12)
+    }
+
+    private fun chip(text: String, accent: Int): TextView = label(text, 12f, accent, true).apply {
+        setPadding(dp(9), dp(9), dp(9), dp(9))
+        background = rounded(Color.argb(45, Color.red(accent), Color.green(accent), Color.blue(accent)), accent, 10)
+        layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(6) }
+    }
+
+    private fun actionButton(text: String, color: Int, action: () -> Unit): Button =
+        Button(this).apply {
+            this.text = text
+            isAllCaps = false
+            textSize = 13f
+            setTextColor(white)
+            typeface = Typeface.DEFAULT_BOLD
+            background = rounded(color, color, 13)
+            setPadding(dp(10), dp(7), dp(10), dp(7))
+            setOnClickListener { action() }
+            layoutParams = LinearLayout.LayoutParams(0, dp(52), 1f).apply {
+                setMargins(dp(3), dp(5), dp(3), dp(5))
+            }
+        }
+
+    private fun label(text: String, size: Float, color: Int, bold: Boolean = false): TextView =
+        TextView(this).apply {
+            this.text = text
+            textSize = size
+            setTextColor(color)
+            if (bold) typeface = Typeface.DEFAULT_BOLD
+        }
+
+    private fun row(vararg views: View): LinearLayout = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        views.forEach { addView(it, LinearLayout.LayoutParams(0, -2, 1f)) }
+    }
+
+    private fun column(vararg views: View): LinearLayout = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        views.forEach { addView(it) }
+    }
+
+    private fun rounded(color: Int, stroke: Int, radius: Int): GradientDrawable =
+        GradientDrawable().apply {
+            setColor(color)
+            cornerRadius = dp(radius).toFloat()
+            setStroke(dp(1), stroke)
+        }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
     override fun onInit(result: Int) {
-        if (result == TextToSpeech.SUCCESS) tts.language = Locale.forLanguageTag("az")
+        if (result == TextToSpeech.SUCCESS) tts.language = Locale.forLanguageTag("az-AZ")
     }
 
     override fun onDestroy() {
-        tts.shutdown(); worker.shutdown(); super.onDestroy()
+        isLectureRecording = false
+        conversationActive = false
+        stopRecognizer()
+        try { mediaRecorder?.stop() } catch (_: Exception) {}
+        releaseRecorder()
+        recognizer?.destroy()
+        tts.shutdown()
+        worker.shutdown()
+        handler.removeCallbacksAndMessages(null)
+        super.onDestroy()
     }
 }
