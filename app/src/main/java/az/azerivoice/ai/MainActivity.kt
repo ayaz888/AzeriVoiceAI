@@ -359,7 +359,6 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 })
             }
             listeningCode = code
-            recognizer?.cancel()
             val lang = languages.firstOrNull { it.code == code }?.speechTag ?: code
             val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
