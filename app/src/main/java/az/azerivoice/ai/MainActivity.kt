@@ -371,7 +371,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         try { recognizer?.stopListening() } catch (_: Exception) { lectureFinalizing = false }
         handler.postDelayed({
             if (lectureFinalizing) { lectureFinalizing = false; finishLectureRecognition() }
-        }, 1400)
+        }, 5000)
     }
 
 
@@ -702,8 +702,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, false)
                 putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, packageName)
                 // Give Android speech services extra time to finalize longer lecture sentences.
-                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1800L)
-                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1200L)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 2500L)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1800L)
                 putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 5000L)
                 if (android.os.Build.VERSION.SDK_INT >= 33) {
                     putStringArrayListExtra(
