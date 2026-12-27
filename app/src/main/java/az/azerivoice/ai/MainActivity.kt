@@ -140,25 +140,66 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
 
     private fun buildTestScreen() {
-        val root = LinearLayout(this).apply {
+        val page = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(18, 18, 18, 14)
-            setBackgroundColor(Color.rgb(10, 13, 18))
+            setPadding(18, 14, 18, 14)
+            setBackgroundColor(Color.rgb(8, 12, 18))
         }
-        root.addView(TextView(this).apply {
-            text = "Şəkildən Test Həlli"; textSize = 25f
-            setTextColor(Color.WHITE); gravity = Gravity.CENTER
-            setPadding(0, 8, 0, 10)
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        header.addView(makeButton("‹ Geri") { buildScreen() }, LinearLayout.LayoutParams(88, 48))
+        header.addView(TextView(this).apply {
+            text = "AI TEST HƏLLİ"; textSize = 20f; setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER_VERTICAL; setPadding(12, 0, 0, 0)
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+        }, LinearLayout.LayoutParams(0, 48, 1f))
+        page.addView(header)
+        page.addView(TextView(this).apply {
+            text = "Şəkli əlavə et — süni intellekt sualları özü oxuyub həll etsin."
+            textSize = 14f; setTextColor(Color.rgb(177, 190, 207)); setPadding(2, 8, 2, 12)
         })
-        root.addView(makeButton("← Əsas bölməyə qayıt") { buildScreen() })
+
+        val keyCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(14, 10, 14, 10)
+            setBackgroundColor(Color.rgb(23, 31, 43))
+        }
+        keyCard.addView(TextView(this).apply {
+            text = "AI BAĞLANTISI"; textSize = 13f; setTextColor(Color.rgb(105, 190, 255))
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+        })
+        testApiKey = EditText(this).apply {
+            hint = "Gemini API açarını daxil edin"; textSize = 14f; setSingleLine(true)
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+            setTextColor(Color.WHITE); setHintTextColor(Color.rgb(130, 145, 164))
+            setPadding(12, 8, 12, 8); setBackgroundColor(Color.rgb(35, 46, 61))
+            setText(getPreferences(MODE_PRIVATE).getString("gemini_api_key", ""))
+        }
+        keyCard.addView(testApiKey, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = 8 })
+        keyCard.addView(TextView(this).apply {
+            text = "Açar telefonda saxlanılır • aistudio.google.com/app/apikey"
+            textSize = 11f; setTextColor(Color.rgb(160, 174, 192)); setPadding(1, 5, 1, 0)
+        })
+        page.addView(keyCard)
+
+        val imageCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(12, 12, 12, 12)
+            setBackgroundColor(Color.rgb(23, 31, 43))
+        }
+        imageCard.addView(TextView(this).apply {
+            text = "TEST ŞƏKLİ"; textSize = 13f; setTextColor(Color.rgb(255, 204, 90))
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+        })
         testPreview = ImageView(this).apply {
-            setBackgroundColor(Color.rgb(29, 34, 43))
-            scaleType = ImageView.ScaleType.FIT_CENTER
+            setBackgroundColor(Color.rgb(13, 19, 28)); scaleType = ImageView.ScaleType.FIT_CENTER
             contentDescription = "Test şəklinin önizləməsi"
         }
-        root.addView(testPreview, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, 190
-        ).apply { topMargin = 10; bottomMargin = 8 })
+        imageCard.addView(testPreview, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, 160
+        ).apply { topMargin = 8; bottomMargin = 8 })
         val pickers = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         pickers.addView(makeButton("📷 Şəkil çək") {
             try {
@@ -175,47 +216,41 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 }
                 startActivityForResult(capture, 2002)
-            } catch (_: Exception) { testStatus.text = "Kamera tətbiqi açıla bilmədi." }
-        })
-        pickers.addView(makeButton("🖼 Qalereyadan seç") {
+            } catch (_: Exception) { testStatus.text = "Kamera açıla bilmədi." }
+        }, LinearLayout.LayoutParams(0, 48, 1f))
+        pickers.addView(makeButton("▧ Qalereya") {
             val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                 addCategory(Intent.CATEGORY_OPENABLE); type = "image/*"
             }
             startActivityForResult(intent, 2001)
-        })
-        root.addView(pickers)
-        testApiKey = EditText(this).apply {
-            hint = "Gemini API açarı"; textSize = 14f; setSingleLine(true)
-            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
-            setTextColor(Color.WHITE); setHintTextColor(Color.GRAY)
-            setPadding(12, 8, 12, 8); setBackgroundColor(Color.rgb(29, 34, 43))
-            setText(getPreferences(MODE_PRIVATE).getString("gemini_api_key", ""))
-        }
-        root.addView(testApiKey, LinearLayout.LayoutParams(
+        }, LinearLayout.LayoutParams(0, 48, 1f))
+        imageCard.addView(pickers)
+        page.addView(imageCard, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-        ).apply { topMargin = 8 })
-        root.addView(TextView(this).apply {
-            text = "Şəkli təhlil etmək üçün Gemini API açarı tələb olunur. Açar bu telefonda saxlanılır."
-            textSize = 11f; setTextColor(Color.LTGRAY); setPadding(2, 4, 2, 6)
-        })
-        root.addView(makeButton("✨ Sualları oxu və cavabları tap") { analyzeTestImage() },
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 54))
+        ).apply { topMargin = 10 })
+
         testStatus = TextView(this).apply {
-            text = "Əvvəlcə test şəklini çəkin və ya qalereyadan seçin."
-            textSize = 13f; setTextColor(Color.rgb(255, 204, 90)); setPadding(2, 8, 2, 8)
+            text = "Şəkil seçilən kimi həll avtomatik başlayacaq."
+            textSize = 13f; setTextColor(Color.rgb(255, 204, 90)); setPadding(3, 10, 3, 8)
         }
-        root.addView(testStatus)
-        val resultScroll = ScrollView(this)
+        page.addView(testStatus)
+        page.addView(TextView(this).apply {
+            text = "CAVABLAR VƏ İZAH"; textSize = 13f
+            setTextColor(Color.rgb(105, 190, 255)); typeface = android.graphics.Typeface.DEFAULT_BOLD
+            setPadding(2, 2, 2, 7)
+        })
+        val resultScroll = ScrollView(this).apply {
+            isFillViewport = true; setBackgroundColor(Color.rgb(23, 31, 43))
+        }
         testResult = TextView(this).apply {
-            text = "Nəticələr burada görünəcək."; textSize = 16f
-            setTextColor(Color.WHITE); setPadding(12, 12, 12, 12)
-            setBackgroundColor(Color.rgb(29, 34, 43))
+            text = "Hər sualın cavabı və izahı burada görünəcək."
+            textSize = 15f; setTextColor(Color.WHITE); setPadding(14, 14, 14, 14)
         }
         resultScroll.addView(testResult)
-        root.addView(resultScroll, LinearLayout.LayoutParams(
+        page.addView(resultScroll, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
-        ))
-        setContentView(root)
+        ).apply { topMargin = 2 })
+        setContentView(page)
     }
 
     private fun setTestImage(bitmap: Bitmap) {
