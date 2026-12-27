@@ -13,6 +13,18 @@ import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Rect
+import android.app.AlertDialog
+import android.text.InputType
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.SecretKey
+import java.security.KeyStore
 import android.net.Uri
 import android.util.Base64
 import android.text.SpannableString
@@ -42,6 +54,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private var testImageBytes: ByteArray? = null
     private var testImageMime = "image/jpeg"
     private var cameraImageUri: Uri? = null
+    private var originalTestBitmap: Bitmap? = null
+    private var recognizedLines: List<Pair<String, Rect>> = emptyList()
+    private var aiRequestInProgress = false
     private val worker = Executors.newSingleThreadExecutor()
     private var mode = "lecture"
     private val languages = listOf(
@@ -161,7 +176,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }, LinearLayout.LayoutParams(0, dp(44), 1f))
         page.addView(header)
         page.addView(TextView(this).apply {
-            text = "Şəkli çək və ya seç, sonra «Cavabı hazırla» düyməsinə toxun."
+            text = "Şəkli çək və ya qalereyadan seç. Oxuma və cavablandırma avtomatik başlayacaq."
             textSize = 14f; setTextColor(Color.rgb(177, 190, 207)); setPadding(dp(2), dp(6), dp(2), dp(8))
         })
 
@@ -216,15 +231,6 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             textSize = 13f; setTextColor(Color.rgb(255, 204, 90)); setPadding(dp(3), dp(5), dp(3), dp(3))
         }
         imageCard.addView(testStatus)
-        val prepareButton = makeButton("✓ CAVABI HAZIRLA") { analyzeTestImage() }.apply {
-            textSize = 15f
-            setTextColor(Color.WHITE)
-            background = roundedBackground(Color.rgb(20, 125, 85), 14)
-            minHeight = dp(54)
-        }
-        imageCard.addView(prepareButton, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, dp(54)
-        ).apply { topMargin = dp(4) })
         page.addView(imageCard, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
         ).apply { topMargin = 10 })
@@ -278,9 +284,13 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         testImageBytes = output.toByteArray()
         testImageMime = "image/jpeg"
         testPreview.setImageBitmap(scaled)
-        testStatus.text = "Şəkil hazırdır. «Cavabı hazırla» düyməsinə toxunun."
-        testResult.text = "Düyməyə toxunduqda şəkildən tanınan mətn burada görünəcək."
-        testAnswer.text = "Əvvəlcə test mətni oxunmalıdır. Cavablar bu hissədə ayrıca göstəriləcək."
+        originalTestBitmap = scaled.copy(Bitmap.Config.ARGB_8888, true)
+        recognizedLines = emptyList()
+        aiRequestInProgress = false
+        testStatus.text = "Şəkil seçildi. Avtomatik oxunur və cavablandırılır..."
+        testResult.text = "Şəkildəki mətn oxunur..."
+        testAnswer.text = "Süni intellekt cavabları hazırlayır..."
+        analyzeTestImage()
     }
 
 
@@ -302,14 +312,14 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         return styled
     }
 
-    // API açarsız ilkin sınaq: ML Kit mətni birbaşa telefonda tanıyır.
-    // Bu mərhələ OCR keyfiyyətini yoxlayır; cavabları AI kimi həll etmir.
+    // Şəkil seçilən kimi OCR başlayır, sonra OpenAI Responses API şəkli təhlil edir.
     private fun analyzeTestImage() {
         val image = testImageBytes
         if (image == null) {
             testStatus.text = "Əvvəlcə şəkil çəkin və ya qalereyadan seçin."
             return
         }
+        if (aiRequestInProgress) return
         testStatus.text = "Şəkildəki yazılar telefonda oxunur..."
         testResult.text = "Bir az gözləyin..."
         testAnswer.text = "Mətn oxunduqdan sonra cavablar bu hissədə ayrıca göstəriləcək."
@@ -320,14 +330,16 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             recognizer.process(input)
                 .addOnSuccessListener { result ->
                     val recognized = result.text.trim()
+                    recognizedLines = result.textBlocks.flatMap { block -> block.lines.mapNotNull { line -> line.boundingBox?.let { line.text to Rect(it) } } }
                     if (recognized.isBlank()) {
                         testStatus.text = "Mətn tapılmadı. Şəkli daha aydın və düz çəkin."
                         testResult.text = "Heç bir yazı tanınmadı."
                         testAnswer.text = "Cavab hazırlamaq mümkün deyil: əvvəlcə test mətni oxunmalıdır."
                     } else {
-                        testStatus.text = "Mətn tanındı. İndi oxunuşun düzgünlüyünü yoxlayaq."
+                        testStatus.text = "Mətn tanındı. Süni intellekt cavabları yoxlayır..."
                         testResult.text = recognized
-                        testAnswer.text = "Mətn uğurla oxundu. Cavablar hələ hesablanmayıb. Bu versiyada cavab bölməsi ayrıca ayrılıb; avtomatik həll modulu növbəti mərhələdə əlavə edilməlidir."
+                        testAnswer.text = "Cavablar hazırlanır..."
+                        requestAiAnswers(image, recognized)
                     }
                     recognizer.close()
                 }
@@ -343,6 +355,172 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             testAnswer.text = "Oxunmuş test olmadığı üçün cavab göstərilmir."
         }
     }
+
+
+    private fun requestAiAnswers(imageBytes: ByteArray, recognized: String) {
+        val key = readApiKey()
+        if (key.isNullOrBlank()) { showApiKeyDialog(imageBytes, recognized); return }
+        if (aiRequestInProgress) return
+        aiRequestInProgress = true
+        testStatus.text = "Süni intellekt bütün sualları həll edir..."
+        worker.execute {
+            try {
+                val base64 = Base64.encodeToString(imageBytes, Base64.NO_WRAP)
+                val prompt = """
+                    Bu şəkil test sualları və cavab variantlarıdır. Bütün görünən sualları ardıcıllıqla həll et.
+                    Əvvəlcə OCR mətni: $recognized
+                    Yalnız JSON qaytar:
+                    {"answers":[{"question":1,"option":"A","option_text":"variantın şəkildəki tam mətni","explanation":"qısa izah","confidence":"high"}]}
+                    Əmin olmadıqda option boş saxla. Heç bir sualı uydurma.
+                """.trimIndent()
+                val content = org.json.JSONArray()
+                    .put(JSONObject().put("type","input_text").put("text",prompt))
+                    .put(JSONObject().put("type","input_image").put("image_url","data:image/jpeg;base64,$base64").put("detail","high"))
+                val body = JSONObject().put("model","gpt-4.1-mini")
+                    .put("input",org.json.JSONArray().put(JSONObject().put("role","user").put("content",content)))
+                val conn = URL("https://api.openai.com/v1/responses").openConnection() as HttpURLConnection
+                conn.requestMethod="POST"; conn.connectTimeout=30000; conn.readTimeout=90000; conn.doOutput=true
+                conn.setRequestProperty("Authorization","Bearer $key")
+                conn.setRequestProperty("Content-Type","application/json")
+                conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+                val code=conn.responseCode
+                val stream=if(code in 200..299) conn.inputStream else conn.errorStream
+                val responseText=stream.bufferedReader().use{it.readText()}
+                conn.disconnect()
+                if(code !in 200..299) throw Exception(parseApiError(responseText,code))
+                val outputText=extractResponseText(JSONObject(responseText))
+                val start=outputText.indexOf('{'); val end=outputText.lastIndexOf('}')
+                if(start<0 || end<=start) throw Exception("AI cavabı JSON formatında deyil")
+                val answers=JSONObject(outputText.substring(start,end+1)).optJSONArray("answers") ?: org.json.JSONArray()
+                val display=StringBuilder()
+                for(i in 0 until answers.length()) {
+                    val a=answers.optJSONObject(i) ?: continue
+                    val q=a.optInt("question",i+1); val option=a.optString("option","").uppercase(Locale.ROOT)
+                    val explanation=a.optString("explanation","")
+                    if(option.isBlank()) display.append("$q. Cavab dəqiq müəyyən edilmədi.").append('\n')
+                    else {
+                        display.append("$q. $option").append('\n')
+                        if(explanation.isNotBlank()) display.append("   İzah: $explanation").append('\n')
+                    }
+                    display.append('\n')
+                }
+                val resultText=if(display.isBlank()) "Cavab tapılmadı. Şəkli daha aydın çəkin." else display.toString().trim()
+                runOnUiThread {
+                    testAnswer.text=resultText
+                    val marked=drawAnswerMarks(answers)
+                    testStatus.text=if(marked>0) "Hazırdır: $marked cavab şəklin üzərində işarələndi."
+                        else "Cavablar hazırdır, amma variantların yeri şəkildə dəqiq tapılmadı."
+                    aiRequestInProgress=false
+                }
+            } catch(e:Exception) {
+                runOnUiThread {
+                    testStatus.text="Süni intellekt cavabı alınmadı: \${e.message ?: "Xəta"}"
+                    testAnswer.text="İnterneti və API açarını yoxlayın. Yenidən şəkil seçərək təkrar cəhd edə bilərsiniz."
+                    aiRequestInProgress=false
+                }
+            }
+        }
+    }
+
+    private fun extractResponseText(response: JSONObject): String {
+        val direct=response.optString("output_text","")
+        if(direct.isNotBlank()) return direct
+        val output=response.optJSONArray("output") ?: return ""
+        val parts=StringBuilder()
+        for(i in 0 until output.length()) {
+            val item=output.optJSONObject(i) ?: continue
+            val content=item.optJSONArray("content") ?: continue
+            for(j in 0 until content.length()) {
+                val part=content.optJSONObject(j) ?: continue
+                if(part.optString("type")=="output_text") parts.append(part.optString("text"))
+            }
+        }
+        return parts.toString()
+    }
+
+    private fun parseApiError(body:String,code:Int):String =
+        try { JSONObject(body).getJSONObject("error").optString("message","HTTP $code") }
+        catch(_:Exception) { "HTTP $code" }
+
+    private fun drawAnswerMarks(answers:org.json.JSONArray):Int {
+        val source=originalTestBitmap ?: return 0
+        val marked=source.copy(Bitmap.Config.ARGB_8888,true)
+        val canvas=Canvas(marked)
+        val paint=Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color=Color.rgb(25,210,100); style=Paint.Style.STROKE
+            strokeWidth=maxOf(5f,source.width/250f)
+        }
+        var count=0
+        for(i in 0 until answers.length()) {
+            val answer=answers.optJSONObject(i) ?: continue
+            val option=answer.optString("option","").uppercase(Locale.ROOT)
+            if(option.isBlank()) continue
+            val exactText=answer.optString("option_text","").trim()
+            val candidates=recognizedLines.filter { (line,_) ->
+                val clean=line.trim()
+                if(exactText.length>=5) clean.contains(exactText,ignoreCase=true)
+                else Regex("^\${option}[.)、: -].*",RegexOption.IGNORE_CASE).containsMatchIn(clean)
+            }
+            val box=candidates.firstOrNull()?.second ?: continue
+            val expanded=Rect(box).apply { inset(-dp(4),-dp(3)) }
+            canvas.drawRoundRect(expanded.left.toFloat(),expanded.top.toFloat(),expanded.right.toFloat(),
+                expanded.bottom.toFloat(),10f,10f,paint)
+            count++
+        }
+        if(count>0) testPreview.setImageBitmap(marked)
+        return count
+    }
+
+    private fun showApiKeyDialog(imageBytes:ByteArray,recognized:String) {
+        val input=EditText(this).apply {
+            hint="sk-... API açarı"
+            inputType=InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            setSingleLine(true)
+        }
+        AlertDialog.Builder(this).setTitle("OpenAI API açarı")
+            .setMessage("Avtomatik cavablandırma üçün şəxsi OpenAI API açarınızı bir dəfə daxil edin. Açar Android Keystore ilə şifrələnərək telefonda saxlanacaq. Onu söhbətdə paylaşmayın.")
+            .setView(input).setNegativeButton("Sonra",null)
+            .setPositiveButton("Yadda saxla və davam et") { _,_ ->
+                val key=input.text.toString().trim()
+                if(!key.startsWith("sk-") || key.length<20) testStatus.text="API açarı düzgün görünmür. Yenidən şəkil seçin."
+                else { saveApiKey(key); requestAiAnswers(imageBytes,recognized) }
+            }.show()
+    }
+
+    private fun saveApiKey(value:String) {
+        try {
+            val keyStore=KeyStore.getInstance("AndroidKeyStore").apply{load(null)}
+            val secret=keyStore.getKey("AzeriVoiceAI_OpenAI",null) as? SecretKey ?: generateEncryptionKey()
+            val cipher=Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.ENCRYPT_MODE,secret)
+            val packed=cipher.iv+cipher.doFinal(value.toByteArray(Charsets.UTF_8))
+            getPreferences(MODE_PRIVATE).edit().putString("openai_key_enc",Base64.encodeToString(packed,Base64.NO_WRAP)).apply()
+        } catch(e:Exception) { testStatus.text="Açarı təhlükəsiz saxlamaq mümkün olmadı: \${e.message}" }
+    }
+
+    private fun readApiKey():String? {
+        return try {
+            val packedText=getPreferences(MODE_PRIVATE).getString("openai_key_enc",null) ?: return null
+            val packed=Base64.decode(packedText,Base64.NO_WRAP)
+            val iv=packed.copyOfRange(0,12); val encrypted=packed.copyOfRange(12,packed.size)
+            val keyStore=KeyStore.getInstance("AndroidKeyStore").apply{load(null)}
+            val secret=keyStore.getKey("AzeriVoiceAI_OpenAI",null) as SecretKey
+            val cipher=Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.DECRYPT_MODE,secret,GCMParameterSpec(128,iv))
+            String(cipher.doFinal(encrypted),Charsets.UTF_8)
+        } catch(_:Exception) { null }
+    }
+
+    private fun generateEncryptionKey():SecretKey {
+        val generator=KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES,"AndroidKeyStore")
+        generator.init(KeyGenParameterSpec.Builder("AzeriVoiceAI_OpenAI",
+            KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+            .setRandomizedEncryptionRequired(true).build())
+        return generator.generateKey()
+    }
+
 
     private fun spinnerListener(onSelect: (Int) -> Unit) = object : AdapterView.OnItemSelectedListener {
         override fun onNothingSelected(parent: AdapterView<*>?) {}
