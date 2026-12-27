@@ -42,12 +42,17 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private lateinit var tts: TextToSpeech
     private var recognizer: SpeechRecognizer? = null
     private var isLectureRecording = false
+    private var isTouristRecording = false
+    private var touristFinalizing = false
     private var conversationActive = false
     private var isTranslating = false
     private var listeningCode = "az"
     private var sourceCode = "az"
     private var targetCode = "en"
     private var latestTranslation = ""
+    private var latestTranslationCode = "en"
+    private var lectureNotesBox: LinearLayout? = null
+    private var touristHistoryBox: LinearLayout? = null
 
     private lateinit var page: LinearLayout
     private var statusView: TextView? = null
@@ -58,6 +63,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private var targetSpinner: Spinner? = null
     private var lectureButton: Button? = null
     private var liveButton: Button? = null
+    private var touristVoiceButton: Button? = null
     private val languages = listOf(
         Language("🇦🇿 Azərbaycan dili", "az", "az-AZ"),
         Language("🇬🇧 English", "en", "en-US"),
@@ -179,6 +185,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             actionButton("Yadda saxla", green) { saveLectureNote() },
             actionButton("Qeydlərim", blue) { showNoteHistory() }
         ))
+        root.addView(label("SAXLANILMIŞ QEYDLƏR", 14f, green, true).apply { setPadding(0, dp(18), 0, dp(8)) })
+        lectureNotesBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        root.addView(lectureNotesBox)
+        renderLectureNotes()
         root.addView(actionButton("‹  Əsas menyu", Color.rgb(48, 58, 70)) { stopLectureRecording(); showHome() })
         setContentView(root)
     }
@@ -213,7 +223,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             targetSpinner?.setSelection(a)
         })
 
-        root.addView(actionButton("🎙  İkitərəfli canlı danışığı başlat", blue) {
+        root.addView(actionButton("🎙  Səs yaz və tərcümə et", green) {
+            if (isTouristRecording) stopTouristRecording() else startTouristRecording()
+        }.also { touristVoiceButton = it })
+        root.addView(actionButton("⇄  İkitərəfli canlı danışığı başlat", blue) {
             if (conversationActive) stopConversation() else startConversation()
         }.also { liveButton = it })
         root.addView(label("Yazılı tərcümə", 17f, white, true).apply {
@@ -240,7 +253,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             actionButton("🔊  Səsləndir", blue) { speakTranslated() },
             actionButton("Paylaş", Color.rgb(48, 58, 70)) { shareTranslated() }
         ))
-        root.addView(actionButton("‹  Əsas menyu", Color.rgb(48, 58, 70)) { stopConversation(); showHome() })
+        root.addView(label("TƏRCÜMƏ TARİXÇƏSİ", 14f, blue, true).apply { setPadding(0, dp(18), 0, dp(8)) })
+        touristHistoryBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        root.addView(touristHistoryBox)
+        renderTouristHistory()
+        root.addView(actionButton("‹  Əsas menyu", Color.rgb(48, 58, 70)) { stopTouristRecording(); stopConversation(); showHome() })
         setContentView(root)
     }
 
@@ -288,7 +305,74 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         isLectureRecording = false
         stopRecognizer()
         lectureButton?.text = "●  Səsli qeydə başla"
-        statusView?.text = "Qeyd dayandırıldı. Mətni yoxlayıb yadda saxlayın."
+        statusView?.text = "Qeyd tamamlandı və aşağıda saxlanıldı."
+        saveLectureNote()
+    }
+
+
+    private fun startTouristRecording() {
+        if (sourceCode == targetCode) { statusView?.text = "Mənbə və hədəf dilləri fərqli seçin."; return }
+        ensurePermission {
+            isTouristRecording = true; touristFinalizing = false; listeningCode = sourceCode
+            touristVoiceButton?.text = "■  Dayandır və tərcümə et"
+            statusView?.text = "Dinləyir: ${languageName(sourceCode)}. Bitirdikdə dayandırın."
+            startRecognizer(sourceCode)
+        }
+    }
+    private fun stopTouristRecording() {
+        if (!isTouristRecording) return
+        isTouristRecording = false; touristFinalizing = true
+        touristVoiceButton?.text = "🎙  Səs yaz və tərcümə et"
+        statusView?.text = "Səs emal olunur, tərcümə hazırlanır..."
+        try { recognizer?.stopListening() } catch (_: Exception) { touristFinalizing = false; statusView?.text = "Səs tanınmadı. Yenidən cəhd edin." }
+    }
+    private fun translateTouristVoice(spoken: String) {
+        val from=sourceCode; val to=targetCode
+        statusView?.text = "Səs mətni tərcümə edilir..."
+        worker.execute { try {
+            val translated=requestTranslation(spoken,from,to)
+            runOnUiThread {
+                latestTranslation=translated; latestTranslationCode=to
+                touristInput?.setText(spoken); translatedView?.text=translated
+                saveTouristTranslation(spoken,translated,from,to)
+                statusView?.text="Tərcümə hazırdır. İstəsəniz, səsləndirin."
+            }
+        } catch (_:Exception) { runOnUiThread { statusView?.text="Tərcümə alınmadı. İnternet bağlantısını yoxlayın." } } }
+    }
+    private fun saveTouristTranslation(original:String, translated:String, from:String, to:String) {
+        if(original.isBlank()||translated.isBlank()) return
+        val prefs=getSharedPreferences("voicemate",MODE_PRIVATE)
+        val records=try{JSONArray(prefs.getString("translations","[]"))}catch(_:Exception){JSONArray()}
+        records.put(JSONObject().put("original",original).put("translated",translated).put("from",from).put("to",to).put("date",System.currentTimeMillis()))
+        while(records.length()>100) records.remove(0)
+        prefs.edit().putString("translations",records.toString()).apply(); renderTouristHistory()
+    }
+    private fun renderLectureNotes() {
+        val box=lectureNotesBox?:return; box.removeAllViews()
+        val records=try{JSONArray(getSharedPreferences("voicemate",MODE_PRIVATE).getString("notes","[]"))}catch(_:Exception){JSONArray()}
+        if(records.length()==0){box.addView(label("Hələ saxlanılmış qeyd yoxdur.",13f,muted));return}
+        for(i in records.length()-1 downTo 0) {
+            val obj=records.getJSONObject(i); val text=obj.optString("text")
+            val date=java.text.SimpleDateFormat("dd.MM.yyyy  HH:mm",Locale.getDefault()).format(java.util.Date(obj.optLong("date")))
+            val item=column(label(date,11f,green,true),label(text,14f,white).apply{setPadding(0,dp(5),0,0)})
+            item.setPadding(dp(12),dp(10),dp(12),dp(10)); item.background=rounded(card,Color.rgb(42,64,75),12)
+            item.layoutParams=LinearLayout.LayoutParams(-1,-2).apply{bottomMargin=dp(8)}
+            item.setOnClickListener{lectureText?.setText(text);statusView?.text="Qeyd redaktə üçün açıldı."};box.addView(item)
+        }
+    }
+    private fun renderTouristHistory() {
+        val box=touristHistoryBox?:return; box.removeAllViews()
+        val records=try{JSONArray(getSharedPreferences("voicemate",MODE_PRIVATE).getString("translations","[]"))}catch(_:Exception){JSONArray()}
+        if(records.length()==0){box.addView(label("Hələ tərcümə tarixçəsi yoxdur.",13f,muted));return}
+        for(i in records.length()-1 downTo 0) {
+            val obj=records.getJSONObject(i);val original=obj.optString("original");val translated=obj.optString("translated");val to=obj.optString("to",targetCode)
+            val date=java.text.SimpleDateFormat("dd.MM.yyyy  HH:mm",Locale.getDefault()).format(java.util.Date(obj.optLong("date")))
+            val item=column(label(date+"  ·  "+languageName(to),11f,blue,true),label(original,13f,muted).apply{setPadding(0,dp(5),0,dp(3))},label(translated,15f,white,true))
+            item.setPadding(dp(12),dp(10),dp(12),dp(10));item.background=rounded(card,Color.rgb(42,64,75),12)
+            item.layoutParams=LinearLayout.LayoutParams(-1,-2).apply{bottomMargin=dp(8)}
+            item.setOnClickListener{latestTranslation=translated;latestTranslationCode=to;touristInput?.setText(original);translatedView?.text=translated;statusView?.text="Tarixçədən tərcümə seçildi. Səsləndirə bilərsiniz."}
+            box.addView(item)
+        }
     }
 
     private fun ensurePermission(action: () -> Unit) {
@@ -336,9 +420,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     }
                     override fun onError(error: Int) {
                         if (error == SpeechRecognizer.ERROR_CLIENT || error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY) return
-                        if (isLectureRecording || conversationActive) {
+                        if (isLectureRecording || isTouristRecording || conversationActive) {
                             if (!isTranslating) handler.postDelayed({
-                                if (isLectureRecording || conversationActive) startRecognizer(listeningCode)
+                                if (isLectureRecording || isTouristRecording || conversationActive) startRecognizer(listeningCode)
                             }, 650)
                         } else {
                             statusView?.text = "Nitq tanınmadı. Yenidən cəhd edin."
@@ -347,13 +431,13 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     override fun onResults(results: Bundle?) {
                         val spoken = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
                         if (!spoken.isNullOrBlank()) handleRecognized(spoken)
-                        else if (isLectureRecording || conversationActive) handler.postDelayed({
-                            if (isLectureRecording || conversationActive) startRecognizer(listeningCode)
+                        else if (isLectureRecording || isTouristRecording || conversationActive) handler.postDelayed({
+                            if (isLectureRecording || isTouristRecording || conversationActive) startRecognizer(listeningCode)
                         }, 350)
                     }
                     override fun onPartialResults(partialResults: Bundle?) {
                         val partial = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
-                        if (!partial.isNullOrBlank() && isLectureRecording) statusView?.text = "Tanıyır: $partial"
+                        if (!partial.isNullOrBlank() && (isLectureRecording || isTouristRecording)) statusView?.text = "Tanıyır: $partial"
                     }
                     override fun onEvent(eventType: Int, params: Bundle?) {}
                 })
@@ -386,6 +470,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             handler.postDelayed({ if (isLectureRecording) startRecognizer("az") }, 400)
             return
         }
+        if (isTouristRecording || touristFinalizing) {
+            touristFinalizing = false
+            translateTouristVoice(spoken)
+            return
+        }
         if (conversationActive) {
             val from = listeningCode
             val to = if (from == sourceCode) targetCode else sourceCode
@@ -402,6 +491,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 val translated = requestTranslation(text, from, to)
                 runOnUiThread {
                     latestTranslation = translated
+                    latestTranslationCode = to
                     appendConversation("${languageName(to)}: $translated")
                     isTranslating = false
                     speakWithLanguage(translated, to, "live_translation") {
@@ -446,7 +536,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 val translated = requestTranslation(text, sourceCode, targetCode)
                 runOnUiThread {
                     latestTranslation = translated
+                    latestTranslationCode = targetCode
                     translatedView?.text = translated
+                    saveTouristTranslation(touristInput?.text?.toString()?.trim().orEmpty(), translated, sourceCode, targetCode)
                     statusView?.text = "Tərcümə hazırdır."
                 }
             } catch (_: Exception) {
@@ -476,7 +568,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             statusView?.text = "Səsləndirmək üçün tərcümə yoxdur."
             return
         }
-        speakWithLanguage(text, targetCode, "manual_translation") {
+        speakWithLanguage(text, latestTranslationCode, "manual_translation") {
             statusView?.text = "Səsləndirmə tamamlandı."
         }
     }
@@ -514,6 +606,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         records.put(item)
         prefs.edit().putString("notes", records.toString()).apply()
         statusView?.text = "Qeyd telefonda yadda saxlanıldı."
+        renderLectureNotes()
     }
 
     private fun showNoteHistory() {
