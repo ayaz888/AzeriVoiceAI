@@ -44,6 +44,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private var isLectureRecording = false
     private var isTouristRecording = false
     private var touristFinalizing = false
+    private var touristDraft = ""
     private var conversationActive = false
     private var isTranslating = false
     private var listeningCode = "az"
@@ -313,7 +314,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private fun startTouristRecording() {
         if (sourceCode == targetCode) { statusView?.text = "Mənbə və hədəf dilləri fərqli seçin."; return }
         ensurePermission {
-            isTouristRecording = true; touristFinalizing = false; listeningCode = sourceCode
+            isTouristRecording = true; touristFinalizing = false; touristDraft = ""; listeningCode = sourceCode
             touristVoiceButton?.text = "■  Dayandır və tərcümə et"
             statusView?.text = "Dinləyir: ${languageName(sourceCode)}. Bitirdikdə dayandırın."
             startRecognizer(sourceCode)
@@ -324,7 +325,20 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         isTouristRecording = false; touristFinalizing = true
         touristVoiceButton?.text = "🎙  Səs yaz və tərcümə et"
         statusView?.text = "Səs emal olunur, tərcümə hazırlanır..."
-        try { recognizer?.stopListening() } catch (_: Exception) { touristFinalizing = false; statusView?.text = "Səs tanınmadı. Yenidən cəhd edin." }
+        try {
+            recognizer?.stopListening()
+            handler.postDelayed({
+                if (touristFinalizing) {
+                    touristFinalizing = false
+                    if (touristDraft.isNotBlank()) translateTouristVoice(touristDraft.trim())
+                    else statusView?.text = "Səs tanınmadı. Yenidən cəhd edin."
+                }
+            }, 1200)
+        } catch (_: Exception) {
+            touristFinalizing = false
+            if (touristDraft.isNotBlank()) translateTouristVoice(touristDraft.trim())
+            else statusView?.text = "Səs tanınmadı. Yenidən cəhd edin."
+        }
     }
     private fun translateTouristVoice(spoken: String) {
         val from=sourceCode; val to=targetCode
@@ -430,8 +444,21 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     }
                     override fun onResults(results: Bundle?) {
                         val spoken = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
-                        if (!spoken.isNullOrBlank()) handleRecognized(spoken)
-                        else if (isLectureRecording || isTouristRecording || conversationActive) handler.postDelayed({
+                        if (!spoken.isNullOrBlank()) {
+                            when {
+                                touristFinalizing -> {
+                                    touristDraft = (touristDraft + " " + spoken).trim()
+                                    touristFinalizing = false
+                                    handler.removeCallbacksAndMessages(null)
+                                    translateTouristVoice(touristDraft)
+                                }
+                                isTouristRecording -> {
+                                    touristDraft = (touristDraft + " " + spoken).trim()
+                                    handler.postDelayed({ if (isTouristRecording) startRecognizer(sourceCode) }, 350)
+                                }
+                                else -> handleRecognized(spoken)
+                            }
+                        } else if (isLectureRecording || isTouristRecording || conversationActive) handler.postDelayed({
                             if (isLectureRecording || isTouristRecording || conversationActive) startRecognizer(listeningCode)
                         }, 350)
                     }
