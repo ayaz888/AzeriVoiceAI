@@ -24,6 +24,9 @@ import java.net.URLEncoder
 import java.net.URL
 import java.util.Locale
 import java.util.concurrent.Executors
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 
 class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private lateinit var notes: EditText
@@ -34,7 +37,6 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private lateinit var testPreview: ImageView
     private lateinit var testStatus: TextView
     private lateinit var testResult: TextView
-    private lateinit var testApiKey: EditText
     private var testImageBytes: ByteArray? = null
     private var testImageMime = "image/jpeg"
     private var cameraImageUri: Uri? = null
@@ -161,29 +163,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             textSize = 14f; setTextColor(Color.rgb(177, 190, 207)); setPadding(2, 8, 2, 12)
         })
 
-        val keyCard = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; setPadding(14, 10, 14, 10)
-            setBackgroundColor(Color.rgb(23, 31, 43))
-        }
-        keyCard.addView(TextView(this).apply {
-            text = "AI BAĞLANTISI"; textSize = 13f; setTextColor(Color.rgb(105, 190, 255))
-            typeface = android.graphics.Typeface.DEFAULT_BOLD
+        page.addView(TextView(this).apply {
+            text = "AÇARSIZ TEST REJİMİ • Şəkildəki suallar telefonda oxunacaq. Bu mərhələdə OCR tanınmasını yoxlayırıq."
+            textSize = 13f; setTextColor(Color.rgb(105, 190, 255))
+            setPadding(4, 8, 4, 12)
         })
-        testApiKey = EditText(this).apply {
-            hint = "Gemini API açarını daxil edin"; textSize = 14f; setSingleLine(true)
-            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
-            setTextColor(Color.WHITE); setHintTextColor(Color.rgb(130, 145, 164))
-            setPadding(12, 8, 12, 8); setBackgroundColor(Color.rgb(35, 46, 61))
-            setText(getPreferences(MODE_PRIVATE).getString("gemini_api_key", ""))
-        }
-        keyCard.addView(testApiKey, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-        ).apply { topMargin = 8 })
-        keyCard.addView(TextView(this).apply {
-            text = "Açar telefonda saxlanılır • aistudio.google.com/app/apikey"
-            textSize = 11f; setTextColor(Color.rgb(160, 174, 192)); setPadding(1, 5, 1, 0)
-        })
-        page.addView(keyCard)
 
         val imageCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; setPadding(12, 12, 12, 12)
@@ -230,12 +214,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         ).apply { topMargin = 10 })
 
         testStatus = TextView(this).apply {
-            text = "Şəkil seçilən kimi həll avtomatik başlayacaq."
+            text = "Şəkil seçilən kimi mətnin tanınması avtomatik başlayacaq."
             textSize = 13f; setTextColor(Color.rgb(255, 204, 90)); setPadding(3, 10, 3, 8)
         }
         page.addView(testStatus)
         page.addView(TextView(this).apply {
-            text = "CAVABLAR VƏ İZAH"; textSize = 13f
+            text = "TANINAN SUALLAR VƏ MƏTN"; textSize = 13f
             setTextColor(Color.rgb(105, 190, 255)); typeface = android.graphics.Typeface.DEFAULT_BOLD
             setPadding(2, 2, 2, 7)
         })
@@ -243,7 +227,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             isFillViewport = true; setBackgroundColor(Color.rgb(23, 31, 43))
         }
         testResult = TextView(this).apply {
-            text = "Hər sualın cavabı və izahı burada görünəcək."
+            text = "Şəkildəki mətn burada görünəcək."
             textSize = 15f; setTextColor(Color.WHITE); setPadding(14, 14, 14, 14)
         }
         resultScroll.addView(testResult)
@@ -286,81 +270,40 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         return styled
     }
 
+    // API açarsız ilkin sınaq: ML Kit mətni birbaşa telefonda tanıyır.
+    // Bu mərhələ OCR keyfiyyətini yoxlayır; cavabları AI kimi həll etmir.
     private fun analyzeTestImage() {
         val image = testImageBytes
-        if (image == null) { testStatus.text = "Əvvəlcə şəkil çəkin və ya qalereyadan seçin."; return }
-        val key = testApiKey.text.toString().trim()
-        if (key.isEmpty()) { testStatus.text = "Gemini API açarını daxil edin."; return }
-        getPreferences(MODE_PRIVATE).edit().putString("gemini_api_key", key).apply()
-        testStatus.text = "Şəkil oxunur və suallar təhlil edilir..."
-        testResult.text = "Zəhmət olmasa gözləyin..."
-        worker.execute {
-            try {
-                val prompt = """
-                    You are an accurate educational test-solving assistant.
-                    Read every visible question and all answer options in this image.
-                    Identify the correct option for each question.
-                    Format each question as a separate block. Start the answer line exactly with "Düzgün cavab: [A/B/C/D] — [answer text]". Add a short "İzah:" line in Azerbaijani.
-                    If the image is unclear or the answer cannot be established confidently, write "Əmin deyiləm" instead of a guessed answer.
-                    Do not omit visible questions. Separate each answer clearly.
-                """.trimIndent()
-                val parts = org.json.JSONArray()
-                    .put(JSONObject().put("text", prompt))
-                    .put(JSONObject().put("inline_data", JSONObject()
-                        .put("mime_type", testImageMime)
-                        .put("data", Base64.encodeToString(image, Base64.NO_WRAP))))
-                val body = JSONObject().put("contents", org.json.JSONArray().put(
-                    JSONObject().put("parts", parts)
-                )).put("generationConfig", JSONObject().put("temperature", 0.1))
-                val endpoint = "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:streamGenerateContent?alt=sse"
-                val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
-                    requestMethod = "POST"; connectTimeout = 20000; readTimeout = 90000
-                    doOutput = true
-                    setRequestProperty("Content-Type", "application/json; charset=utf-8")
-                    setRequestProperty("Accept", "text/event-stream")
-                    setRequestProperty("x-goog-api-key", key)
-                }
-                conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
-                val code = conn.responseCode
-                if (code !in 200..299) {
-                    val response = conn.errorStream?.bufferedReader()?.use { it.readText() } ?: ""
-                    conn.disconnect()
-                    val detail = try { JSONObject(response).optJSONObject("error")?.optString("message") }
-                        catch (_: Exception) { null }
-                    throw IllegalStateException(detail?.takeIf { it.isNotBlank() } ?: "Server xətası: HTTP $code")
-                }
-                val answer = StringBuilder()
-                conn.inputStream.bufferedReader().use { reader ->
-                    while (true) {
-                        val line = reader.readLine() ?: break
-                        if (!line.startsWith("data:")) continue
-                        val payload = line.removePrefix("data:").trim()
-                        if (payload.isEmpty() || payload == "[DONE]") continue
-                        try {
-                            val candidates = JSONObject(payload).optJSONArray("candidates") ?: continue
-                            val partsOut = candidates.optJSONObject(0)?.optJSONObject("content")?.optJSONArray("parts")
-                                ?: continue
-                            for (i in 0 until partsOut.length()) {
-                                val piece = partsOut.optJSONObject(i)?.optString("text").orEmpty()
-                                if (piece.isNotEmpty()) answer.append(piece)
-                            }
-                            val liveText = answer.toString()
-                            runOnUiThread { testResult.text = highlightCorrectAnswers(liveText) }
-                        } catch (_: Exception) { /* ignore non-text stream events */ }
+        if (image == null) {
+            testStatus.text = "Əvvəlcə şəkil çəkin və ya qalereyadan seçin."
+            return
+        }
+        testStatus.text = "Şəkildəki yazılar telefonda oxunur..."
+        testResult.text = "Bir az gözləyin..."
+        try {
+            val bitmap = BitmapFactory.decodeByteArray(image, 0, image.size)
+            val input = InputImage.fromBitmap(bitmap, 0)
+            val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+            recognizer.process(input)
+                .addOnSuccessListener { result ->
+                    val recognized = result.text.trim()
+                    if (recognized.isBlank()) {
+                        testStatus.text = "Mətn tapılmadı. Şəkli daha aydın və düz çəkin."
+                        testResult.text = "Heç bir yazı tanınmadı."
+                    } else {
+                        testStatus.text = "Mətn tanındı. İndi oxunuşun düzgünlüyünü yoxlayaq."
+                        testResult.text = recognized
                     }
+                    recognizer.close()
                 }
-                conn.disconnect()
-                if (answer.isEmpty()) throw IllegalStateException("AI cavab qaytarmadı.")
-                runOnUiThread {
-                    testResult.text = highlightCorrectAnswers(answer.toString())
-                    testStatus.text = "Həll tamamlandı. Cavablar addım-addım göstərildi."
+                .addOnFailureListener { error ->
+                    testStatus.text = "Mətn oxunmadı: ${error.localizedMessage ?: "Naməlum xəta"}"
+                    testResult.text = "Şəkli yenidən çəkin və ya qalereyadan başqa şəkil seçin."
+                    recognizer.close()
                 }
-            } catch (e: Exception) {
-                runOnUiThread {
-                    testStatus.text = "Təhlil alınmadı: ${e.message ?: "Naməlum xəta"}"
-                    testResult.text = "API açarını, internet bağlantısını və şəklin aydınlığını yoxlayın."
-                }
-            }
+        } catch (e: Exception) {
+            testStatus.text = "Şəkil emal edilə bilmədi: ${e.localizedMessage ?: "Naməlum xəta"}"
+            testResult.text = "Başqa şəkil ilə yenidən yoxlayın."
         }
     }
 
