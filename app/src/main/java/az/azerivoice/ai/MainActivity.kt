@@ -245,7 +245,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             textSize = 15f; setTextColor(Color.WHITE); setPadding(dp(2), dp(6), dp(2), dp(14))
         }
         resultContent.addView(testResult)
-        resultContent.addView(View(this).apply {
+        resultContent.addView(android.view.View(this).apply {
             setBackgroundColor(Color.rgb(65, 83, 101))
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)).apply {
             bottomMargin = dp(10)
