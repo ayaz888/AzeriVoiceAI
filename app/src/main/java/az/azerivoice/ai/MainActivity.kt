@@ -42,6 +42,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private lateinit var tts: TextToSpeech
     private var recognizer: SpeechRecognizer? = null
     private var isLectureRecording = false
+    private var lectureFinalizing = false
     private var isTouristRecording = false
     private var touristFinalizing = false
     private var touristDraft = ""
@@ -262,6 +263,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             })
         }
         root.addView(resultRow, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
+        root.addView(actionButton("Tarixçəyə saxla", green) { saveCurrentTranslation() })
         root.addView(actionButton("Paylaş", Color.rgb(48, 58, 70)) { shareTranslated() })
         root.addView(label("TƏRCÜMƏ TARİXÇƏSİ", 14f, blue, true).apply { setPadding(0, dp(18), 0, dp(8)) })
         touristHistoryBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -304,6 +306,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     private fun startLectureRecording() {
         isLectureRecording = true
+        lectureFinalizing = false
         lectureButton?.text = "■  Səsli qeydi dayandır"
         statusView?.text = "Dinləyir və nitqi mətnə çevirir..."
         listeningCode = "az"
@@ -313,10 +316,13 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private fun stopLectureRecording() {
         if (!isLectureRecording) return
         isLectureRecording = false
-        stopRecognizer()
+        lectureFinalizing = true
         lectureButton?.text = "●  Səsli qeydə başla"
-        statusView?.text = "Qeyd tamamlandı və aşağıda saxlanıldı."
-        saveLectureNote()
+        statusView?.text = "Nitq mətni tamamlanır və orfoqrafiya yoxlanılır..."
+        try { recognizer?.stopListening() } catch (_: Exception) { lectureFinalizing = false }
+        handler.postDelayed({
+            if (lectureFinalizing) { lectureFinalizing = false; correctLectureDraft() }
+        }, 1400)
     }
 
 
@@ -353,12 +359,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val from=sourceCode; val to=targetCode
         statusView?.text = "Səs mətni tərcümə edilir..."
         worker.execute { try {
-            val translated=requestTranslation(spoken,from,to)
+            val corrected = correctSpelling(spoken, from)
+            val translated=requestTranslation(corrected,from,to)
             runOnUiThread {
                 latestTranslation=translated; latestTranslationCode=to
-                touristInput?.setText(spoken); translatedView?.text=translated
-                saveTouristTranslation(spoken,translated,from,to)
-                statusView?.text="Tərcümə hazırdır. İstəsəniz, səsləndirin."
+                touristInput?.setText(corrected); translatedView?.text=translated
+                statusView?.text="Mətn yoxlanıldı, tərcümə hazırdır. Saxlamaq üçün aşağıdakı düyməyə toxunun."
             }
         } catch (_:Exception) { runOnUiThread { statusView?.text="Tərcümə alınmadı. İnternet bağlantısını yoxlayın." } } }
     }
@@ -535,6 +541,16 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                         val spoken = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
                         if (!spoken.isNullOrBlank()) {
                             when {
+                                lectureFinalizing -> {
+                                    val edit = lectureText
+                                    if (edit != null) {
+                                        val old = edit.text.toString().trim()
+                                        edit.setText(if (old.isBlank()) spoken else "$old\\n$spoken")
+                                        edit.setSelection(edit.text.length)
+                                    }
+                                    lectureFinalizing = false
+                                    correctLectureDraft()
+                                }
                                 touristFinalizing -> {
                                     touristDraft = (touristDraft + " " + spoken).trim()
                                     touristFinalizing = false
@@ -653,8 +669,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     latestTranslation = translated
                     latestTranslationCode = targetCode
                     translatedView?.text = translated
-                    saveTouristTranslation(touristInput?.text?.toString()?.trim().orEmpty(), translated, sourceCode, targetCode)
-                    statusView?.text = "Tərcümə hazırdır."
+                    statusView?.text = "Tərcümə hazırdır. Saxlamaq üçün aşağıdakı düyməyə toxunun."
                 }
             } catch (_: Exception) {
                 runOnUiThread { statusView?.text = "Tərcümə alınmadı. İnterneti yoxlayın." }
@@ -705,6 +720,80 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             })
         }
         tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
+    }
+
+    private fun correctLectureDraft() {
+        val draft = lectureText?.text?.toString()?.trim().orEmpty()
+        if (draft.isBlank()) { statusView?.text = "Səs tanınmadı. Yenidən cəhd edin."; return }
+        statusView?.text = "Azərbaycan dilində orfoqrafiya yoxlanılır..."
+        worker.execute {
+            val corrected = correctSpelling(draft, "az")
+            runOnUiThread {
+                lectureText?.setText(corrected)
+                lectureText?.setSelection(lectureText?.text?.length ?: 0)
+                statusView?.text = "Mətn hazırdır. Yoxlayın, lazım olsa redaktə edin və «Yadda saxla» düyməsinə toxunun."
+            }
+        }
+    }
+
+    private fun saveCurrentTranslation() {
+        val original = touristInput?.text?.toString()?.trim().orEmpty()
+        val translated = latestTranslation.trim()
+        if (original.isBlank() || translated.isBlank()) {
+            statusView?.text = "Əvvəlcə mətni tərcümə edin."
+            return
+        }
+        saveTouristTranslation(original, translated, sourceCode, latestTranslationCode)
+        statusView?.text = "Tərcümə tarixçəyə saxlanıldı."
+    }
+
+    private fun correctSpelling(input: String, code: String): String {
+        if (input.isBlank()) return input
+        var conn: HttpURLConnection? = null
+        return try {
+            val language = when (code) {
+                "az" -> "az-AZ"
+                "en" -> "en-US"
+                "tr" -> "tr"
+                "ru" -> "ru-RU"
+                "de" -> "de-DE"
+                "fr" -> "fr"
+                "es" -> "es"
+                "ar" -> "ar"
+                else -> code
+            }
+            val body = "text=" + URLEncoder.encode(input, "UTF-8") +
+                "&language=" + URLEncoder.encode(language, "UTF-8")
+            conn = (URL("https://api.languagetool.org/v2/check").openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                doOutput = true
+                connectTimeout = 7000
+                readTimeout = 9000
+                setRequestProperty("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8")
+            }
+            conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+            val response = conn.inputStream.bufferedReader().use { it.readText() }
+            val matches = JSONObject(response).optJSONArray("matches") ?: return input
+            val edits = mutableListOf<Triple<Int, Int, String>>()
+            for (i in 0 until matches.length()) {
+                val match = matches.optJSONObject(i) ?: continue
+                val replacements = match.optJSONArray("replacements") ?: continue
+                if (replacements.length() == 0) continue
+                val replacement = replacements.optJSONObject(0)?.optString("value").orEmpty()
+                val offset = match.optInt("offset", -1)
+                val length = match.optInt("length", 0)
+                if (offset >= 0 && length > 0 && replacement.isNotBlank()) edits.add(Triple(offset, length, replacement))
+            }
+            var result = input
+            edits.sortedByDescending { it.first }.forEach { (offset, length, replacement) ->
+                if (offset + length <= result.length) result = result.substring(0, offset) + replacement + result.substring(offset + length)
+            }
+            result
+        } catch (_: Exception) {
+            input
+        } finally {
+            conn?.disconnect()
+        }
     }
 
     private fun saveLectureNote() {
